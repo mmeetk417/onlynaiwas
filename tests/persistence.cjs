@@ -1,0 +1,42 @@
+const {chromium}=require('playwright')
+const assert=require('node:assert/strict')
+const {credentials,record}=require('./private.cjs').read()
+;(async()=>{
+  const browser=await chromium.launch({channel:'msedge'})
+  try {
+    const ctx=await browser.newContext()
+    const page=await ctx.newPage()
+    await page.route('**/*',route=>{
+      const u=new URL(route.request().url())
+      if(u.hostname==='127.0.0.1'||u.protocol==='blob:'||u.protocol==='data:')return route.continue()
+      return route.abort()
+    })
+    await page.goto('http://127.0.0.1:18080/')
+    await page.locator('.tile').first().waitFor()
+    await page.locator('.login').click()
+    await page.locator('.signin input').first().fill(credentials.name)
+    await page.locator('.signin input').last().fill(credentials.password)
+    await page.locator('.signin .primary').click()
+    await page.locator('.avatar').waitFor()
+    const verified=await page.evaluate(async ({id,fav})=>{
+      const lib=await (await fetch('/api/library')).json()
+      const work=lib.works.find(x=>x.id===id)
+      const image=await fetch('/api/file/'+work.out)
+      const orig=await fetch('/api/original/'+fav)
+      const meta=await (await fetch('/api/source/'+fav)).json()
+      return [lib.favs.some(x=>x.id===fav),work.doc.layers.length>0,image.ok,orig.ok,(await orig.blob()).size===meta.bytes]
+    },record)
+    assert(verified.every(Boolean))
+    await page.locator('.avatar').click()
+    await page.getByText('收藏',{exact:true}).click()
+    await page.locator('.profile .card img').first().click()
+    const dl=page.waitForEvent('download')
+    await page.locator('.meta .btn').click()
+    const original=await dl
+    assert.equal(await original.failure(),null)
+    page.on('dialog',d=>d.accept())
+    await page.locator('.meta .primary').click()
+    await page.locator('.controls small').first().waitFor()
+    console.log('Origin restricted to local tunnel. Session login, favorites, editable document, result and original download, studio passed.')
+  }finally{await browser.close()}
+})().catch(error=>{console.log(error.message.slice(0,350));process.exitCode=1})

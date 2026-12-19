@@ -1,0 +1,80 @@
+name: onlynaiwas
+x-guards: &guards
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: {max-size: "4m", max-file: "2"}
+services:
+  db:
+    <<: *guards
+    image: mysql:8.0.46
+    networks: [private]
+    mem_limit: 750m
+    cpus: 0.65
+    environment:
+      MYSQL_DATABASE: naiwa
+      MYSQL_USER: naiwa
+      MYSQL_PASSWORD_FILE: /run/onlysecrets/dbpass
+      MYSQL_ROOT_PASSWORD_FILE: /run/onlysecrets/mysql
+    command: ["--skip-log-bin","--innodb-buffer-pool-size=96M","--performance-schema=OFF","--innodb-redo-log-capacity=48M","--max-connections=32"]
+    volumes:
+      - mysql:/var/lib/mysql
+      - ${HOME}/.config/onlynaiwas/dbpass:/run/onlysecrets/dbpass:ro
+      - ${HOME}/.config/onlynaiwas/mysql:/run/onlysecrets/mysql:ro
+    healthcheck:
+      test: [CMD, mysqladmin, ping, --silent]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+  api:
+    <<: *guards
+    build: .
+    networks: [private, frontend]
+    depends_on:
+      db: {condition: service_healthy}
+    mem_limit: 1650m
+    cpus: 1.1
+    environment:
+      MYSQL_HOST: db
+      SERVER_BUDGET: 55000000000
+      VIGGLE_API_KEY_FILE: /run/onlysecrets/viggle
+    volumes:
+      - ./data:/srv/data
+      - ./meta:/srv/meta
+      - ./reservations:/srv/reservations
+      - ${HOME}/.config/onlynaiwas/dbpass:/run/onlysecrets/dbpass:ro
+      - ${HOME}/.config/onlynaiwas/viggle:/run/onlysecrets/viggle:ro
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=4)"]
+      interval: 15s
+      timeout: 6s
+      retries: 6
+  web:
+    <<: *guards
+    image: nginx:1.28-alpine
+    networks: [frontend]
+    depends_on:
+      api: {condition: service_healthy}
+    ports: ["100.124.27.124:8080:8080"]
+    cpus: 0.5
+    mem_limit: 192m
+    volumes:
+      - ./ops/nginx.conf:/srv/only.conf:ro
+      - ./dist:/srv/dist:ro
+      - ./release:/srv/release:ro
+    entrypoint: ["/bin/sh","-ec"]
+    command:
+      - |
+        mkdir -p /srv/run /srv/data/tmp
+        sed 's|@HOME@|/srv|g;s|@UPSTREAM@|api:8000|g;s|@BIND@|8080|g' /srv/only.conf > /srv/nginx.conf
+        exec nginx -c /srv/nginx.conf -g 'daemon off;'
+    healthcheck:
+      test: ["CMD","wget","-q","-O","/dev/null","http://127.0.0.1:8080/api/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 4
+networks:
+  private: {internal: true}
+  frontend: {}
+volumes:
+  mysql: {}

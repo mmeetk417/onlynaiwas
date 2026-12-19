@@ -1,0 +1,7 @@
+**
+!app/
+!app/*.py
+!requirements.txt
+!ops/
+!ops/nginx.conf
+!Dockerfile
