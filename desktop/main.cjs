@@ -52,6 +52,11 @@ function valid(raw) {
     throw Error("请输入 Tailscale 或本机转发地址");
   return u.origin;
 }
+// Keep Chromium's parallel gallery requests bounded on the private connection.
+const agents = {
+  http: new http.Agent({ keepAlive: true, maxSockets: 8, maxFreeSockets: 4 }),
+  https: new https.Agent({ keepAlive: true, maxSockets: 8, maxFreeSockets: 4 }),
+};
 function proxy(req, u) {
   return new Promise((resolve) => {
     const headers = {};
@@ -67,7 +72,8 @@ function proxy(req, u) {
     const client = server.startsWith("https:") ? https : http;
     const upstream = client.request(
       new URL(server + u.pathname + u.search),
-      { method: req.method, headers, timeout: 190000 },
+      { method: req.method, headers, timeout: 190000,
+        agent: client === https ? agents.https : agents.http },
       (r) => {
         const sid = r.headers["set-cookie"]?.[0]?.split(";")[0];
         if (sid && /^nw=[\w-]+$/.test(sid)) {

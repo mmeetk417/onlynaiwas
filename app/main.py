@@ -249,9 +249,16 @@ def thumb(key: str):
 
 def serve(path, fmt, download):
     ext = "jpg" if fmt == "jpeg" else fmt
+    check(path.is_file(), "素材文件已失效", 404)
     return FileResponse(
         path,
-        media_type=mimetypes.guess_type("x." + ext)[0],
+        media_type={
+            "jpg": "image/jpeg",
+            "webp": "image/webp",
+            "png": "image/png",
+            "gif": "image/gif",
+        }.get(ext)
+        or mimetypes.guess_type("x." + ext)[0],
         filename="OnlyNaiwas." + ext if download else None,
     )
 

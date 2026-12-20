@@ -90,8 +90,12 @@ class Catalog:
         self.intent = Intent()
 
     def reload(self):
+        from .sync import Exclusions
+
+        exclusions_file = META / "excluded-qiubiaoqing.json"
         stamp = (
             receipts.stat().st_mtime_ns,
+            exclusions_file.stat().st_mtime_ns if exclusions_file.exists() else 0,
             (META / "topics.json").stat().st_mtime_ns
             if (META / "topics.json").exists()
             else 0,
@@ -106,9 +110,10 @@ class Catalog:
                 for slug in ids:
                     topics[slug].append(name)
             data = {}
+            policy = Exclusions()
             for p in receipts.glob("*.json"):
                 x = read(p)
-                if x.get("disabled"):
+                if not x or x.get("disabled") or policy.blocks(x):
                     continue
                 key = x["stableID"]
                 slug = x.get("slug", key)

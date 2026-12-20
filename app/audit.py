@@ -1,7 +1,7 @@
 """Recheck on-disk primary files, thumbs and actual format counts, without upstream access."""
 
 from .agent import catalog, read, receipts, META
-from .sync import SRC, DATA, sha, kind, probe
+from .sync import SRC, DATA, sha, kind, probe, Exclusions
 import json, collections
 
 
@@ -9,6 +9,7 @@ def audit():
     catalog.reload()
     records = [read(p) for p in receipts.glob("*.json")]
     src = read(META / "metadata.json")["assets"]
+    policy = Exclusions(src)
     groups = collections.defaultdict(lambda: dict(count=0, bytes=0))
     files = set()
     failures = []
@@ -50,6 +51,7 @@ def audit():
                 duplicates=len(records) - len({x["sha256"] for x in records}),
                 notices=len(list((META / "LICENSES").rglob("*.txt"))),
                 skipped=dict(
+                    excludedSource=sum(policy.blocks(x) for x in src),
                     video=sum(x["type"] == "video" for x in src),
                     preview=sum(x["fileRole"] != "original" for x in src),
                 ),

@@ -13,7 +13,7 @@ for env in ("VIGGLE_API_KEY", "DEEPSEEK_API_KEY", "IMAGE_API_KEY"):
 from app.video import *
 from app.agent import *
 from app.quota import Quota, Full
-from app.sync import accept, receipts, stats
+from app.sync import accept, receipts, stats, blocked_source, Exclusions
 import io, subprocess
 from PIL import Image
 
@@ -33,6 +33,40 @@ def setup():
             "test",
         )
     catalog.reload()
+
+
+class SourceTests(unittest.TestCase):
+    def test_origin_policy(self):
+        self.assertTrue(
+            blocked_source({"sourceURLs": ["https://imgs.qiubiaoqing.com/p.png"]})
+        )
+        self.assertTrue(
+            blocked_source(
+                {"rights": {"attributionURL": "https://WWW.QiuBiaoQing.com./a"}}
+            )
+        )
+        self.assertFalse(
+            blocked_source(
+                {
+                    "sourceURLs": [
+                        "https://notqiubiaoqing.com/a",
+                        "https://example.test/qiubiaoqing.com",
+                    ]
+                }
+            )
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            file = pathlib.Path(folder) / "deny.json"
+            row = {
+                "stableID": "source-1",
+                "sourceURLs": ["//qiubiaoqing.com/p"],
+                "sha256": "a" * 64,
+            }
+            Exclusions([row], file).persist()
+            policy = Exclusions([], file)
+            self.assertTrue(policy.blocks({"stableID": "new", "sha256": row["sha256"]}))
+            self.assertTrue(policy.blocks({"stableID": "source-1", "sha256": "b" * 64}))
+            self.assertFalse(policy.blocks({"stableID": "new", "sha256": "b" * 64}))
 
 
 class TestQuota(unittest.TestCase):

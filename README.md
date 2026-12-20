@@ -47,6 +47,8 @@ runtime/bin/python -m app.sync on stableID
 
 替换保留旧文件和待核验状态。下架后刷新图库，已有引用可能无法加载。MySQL 由 app.db.migrate 幂等初始化，schema 版本 1，素材每份指纹一个原件，stableID 对应一份来源记录。作品及任务引用的文件保留，失去引用的临时文件在宽限期后回收。
 
+同步会排除 qiubiaoqing.com 及其子域，并在 meta/excluded-qiubiaoqing.json 中记录被排除的 stableID 和 SHA-256。迁移旧库存时先运行 `runtime/bin/python -m app.retire` 查看影响。核对无误后用 `runtime/bin/python -m app.retire --apply` 移除公共原件和缩略图，已存作品引用的图层会转到所属账户的私有文件中。迁移后执行 `bash ops/start.sh` 并刷新客户端。请在备份恢复时保留排除清单。
+
 ## 共享服务
 
 服务器私密目录 `~/.config/onlynaiwas` 权限 700，各文件 600。Viggle 使用 viggle 文件或 VIGGLE_API_KEY_FILE，DPAPI 转移脚本仅需在首次设置或换钥时由原 Windows 账号运行 `.\ops\rotate.ps1`。DeepSeek 和生图分别从 deepseek_api_key 和 image_api_key 读取。可在服务器私密 settings 中按 .env.example 设置文件路径和模型。更改后 `systemctl --user restart onlynaiwas-api`。不要把真实密钥写进仓库或浏览器。
@@ -83,6 +85,8 @@ node tests/workshop.cjs
 node tests/download.cjs
 node tests/desktop.cjs "$env:LOCALAPPDATA\Programs\OnlyNaiwas-V1\Only奶娃s.exe"
 node tests/persistence.cjs
+node tests/images.cjs
+node tests/images.cjs "$env:LOCALAPPDATA\Programs\OnlyNaiwas-V1\Only奶娃s.exe"
 ```
 
 单元测试使用临时数据库和模拟服务。浏览器回归会注册隔离账号，测试凭据仅以当前用户 DPAPI 短期保存。安装版回归使用独立测试配置目录。tests/live.py 用于未配置文本与生图服务的环境。验收不提交付费请求。

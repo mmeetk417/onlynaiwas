@@ -2,6 +2,7 @@
 
 import io, sys, json, time, os, hashlib, random, tempfile, subprocess, re, collections, itertools, shutil, argparse
 from pathlib import Path
+from urllib.parse import urlsplit
 import httpx
 from PIL import Image, ImageOps
 from .quota import quota, lock, Full, ROOT, DATA, TMP, SRC
@@ -11,6 +12,60 @@ META.mkdir(exist_ok=True)
 REPO = "https://github.com/fisher-byte/NaiwaHub.git"
 SITE = "https://naiwahub.com"
 receipts = DATA / "receipts"
+
+
+def blocked_source(row):
+    urls = [
+        *(row.get("sourceURLs") or []),
+        (row.get("rights") or {}).get("attributionURL"),
+        (row.get("archivePublication") or {}).get("url"),
+    ]
+    for value in urls:
+        if not isinstance(value, str) or not value.strip():
+            continue
+        value = value.strip()
+        try:
+            host = (
+                (
+                    urlsplit(
+                        value
+                        if "://" in value or value.startswith("//")
+                        else "//" + value
+                    ).hostname
+                    or ""
+                )
+                .lower()
+                .rstrip(".")
+            )
+        except ValueError:
+            continue
+        if host == "qiubiaoqing.com" or host.endswith(".qiubiaoqing.com"):
+            return True
+    return False
+
+
+class Exclusions:
+    """Remember the exact source and content across archive revisions."""
+
+    def __init__(self, rows=(), path=None):
+        self.path = path or META / "excluded-qiubiaoqing.json"
+        saved = read(self.path, {})
+        self.ids = set(saved.get("ids", []))
+        self.digests = set(saved.get("digests", []))
+        for row in rows:
+            if blocked_source(row):
+                self.ids.add(row["stableID"])
+                self.digests.add(row["sha256"])
+
+    def blocks(self, row):
+        return (
+            row.get("stableID") in self.ids
+            or row.get("sha256") in self.digests
+            or blocked_source(row)
+        )
+
+    def persist(self):
+        write(self.path, {"ids": sorted(self.ids), "digests": sorted(self.digests)})
 
 
 def write(path, data):
@@ -73,6 +128,8 @@ def accept(x, raw, rev):
     if raw[:100].strip().lower().startswith(b"<"):
         raise ValueError("html")
     key = sha(raw)
+    if Exclusions().blocks({**x, "sha256": key}):
+        raise ValueError("excluded_source")
     if x.get("sha256", key) != key or x.get("bytes", len(raw)) != len(raw):
         raise ValueError("checksum")
     pic = SRC / key
@@ -240,6 +297,8 @@ class Archive(Fetcher):
             for line in (META / "SHA256SUMS").read_text().splitlines()
         }
         self.assets = read(META / "metadata.json")["assets"]
+        policy = Exclusions(self.assets)
+        policy.persist()
         self.items = [
             x
             for x in self.assets
@@ -247,6 +306,7 @@ class Archive(Fetcher):
             and x["type"] in ["image", "gif"]
             and x["file"].startswith("originals/")
             and safe(x["file"])
+            and not policy.blocks(x)
         ]
         if any(self.checks[x["file"]] != x["sha256"] for x in self.items):
             raise ValueError("manifest mismatch")
@@ -303,7 +363,9 @@ class Archive(Fetcher):
     def sync(self, mode):
         self.notices()
         log = META / "failures.json"
-        failed = read(log, {})
+        allowed = {x["stableID"] for x in self.items}
+        failed = {k: v for k, v in read(log, {}).items() if k in allowed}
+        write(log, failed)
         pending = {}
         for x in self.items:
             key = x["stableID"]
@@ -336,19 +398,10 @@ class Archive(Fetcher):
         ]
         order.sort(key=lambda p: pending[p]["type"] != "gif")
         if mode == "trial":
-            order = [
-                next(
-                    p
-                    for p in order
-                    if pending[p]["format"] == f and pending[p]["type"] == t
-                )
-                for f, t in [
-                    ("gif", "gif"),
-                    ("png", "image"),
-                    ("webp", "image"),
-                    ("jpg", "image"),
-                ]
-            ]
+            examples = {}
+            for p in order:
+                examples.setdefault((pending[p]["format"], pending[p]["type"]), p)
+            order = list(examples.values())
         todo = META / "pending.json"
         print("pending", len(order), flush=True)
         write(todo, order)
