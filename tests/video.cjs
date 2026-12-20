@@ -16,7 +16,7 @@ const { chromium } = require("playwright"),
     await p.goto("http://127.0.0.1:18080/");
     await p.locator(".tile img").first().waitFor();
     await p.getByText("奶娃创意工坊", { exact: true }).first().click();
-    await p.getByText("视频换角色", { exact: true }).click();
+    await p.getByText("替换视频人物", { exact: true }).click();
     await p
       .locator('input[accept*="video/mp4"]')
       .setInputFiles("tests/out/shapes.mp4");

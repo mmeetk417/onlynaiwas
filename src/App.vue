@@ -143,12 +143,24 @@ function filter(k: string, v: string) {
   search();
 }
 async function boot() {
+  const entry = !s.ready && location.hash;
   try {
     await reload();
     await search();
+    if (entry) await shortcut();
   } catch (e) {
     s.net = true;
   }
+}
+async function shortcut() {
+  const name = {
+    "#gif": "GIF 制作",
+    "#edit": "图片编辑",
+    "#replace": "视频换角色",
+  }[location.hash];
+  if (!name) return;
+  await go("studio");
+  await studio.value.chooseMode(name);
 }
 async function go(tab: string) {
   if (tab === "me" && !s.user) {
@@ -268,11 +280,16 @@ function failedImage(e: Event) {
 }
 onMounted(() => {
   boot();
+  window.addEventListener("hashchange", shortcut);
   window.addEventListener("keydown", keys);
   window.addEventListener("scroll", scroll);
   if (desk) desk.server().then((v) => (server.value = v));
 });
-onUnmounted(() => window.removeEventListener("keydown", keys));
+onUnmounted(() => {
+  window.removeEventListener("keydown", keys);
+  window.removeEventListener("hashchange", shortcut);
+  window.removeEventListener("scroll", scroll);
+});
 </script>
 <template>
   <header>
@@ -530,8 +547,12 @@ onUnmounted(() => window.removeEventListener("keydown", keys));
     <div v-if="sub === '创作历史'">
       <div class="history row" v-for="x in s.jobs">
         <button @click="job(x)">
-          {{ x.params.mode.toUpperCase() }} · {{ x.state }}
-          <ArrowRight /></button
+          {{
+            x.params.mode === "h3"
+              ? "AI 动图 · " + x.params.prompt.slice(0, 18)
+              : x.params.mode.toUpperCase()
+          }}
+          · {{ x.state }} <ArrowRight /></button
         ><small>{{ stamp(x.ts) }} {{ x.id.slice(-8) }}</small
         ><button
           v-if="x.result"
@@ -540,7 +561,7 @@ onUnmounted(() => window.removeEventListener("keydown", keys));
           <Download /></button
         ><button
           class="push"
-          v-if="['完成', '失败'].includes(x.state)"
+          v-if="['完成', '失败', '转码待重试'].includes(x.state)"
           @click="remove(x)"
         >
           <Trash2 />
@@ -643,8 +664,12 @@ onUnmounted(() => window.removeEventListener("keydown", keys));
         </div>
         <details open v-if="source">
           <summary>来源与用途</summary>
-          <small v-if="source.rights?.sourceNotes?.zh">{{ source.rights.sourceNotes.zh }}</small>
-          <small v-if="source.rights?.attributionURL">{{ source.rights.attributionURL }}</small>
+          <small v-if="source.rights?.sourceNotes?.zh">{{
+            source.rights.sourceNotes.zh
+          }}</small>
+          <small v-if="source.rights?.attributionURL">{{
+            source.rights.attributionURL
+          }}</small>
           <small
             >{{ source.creator?.name || source.creator || "作者待核验" }} ·
             {{ source.rights?.license || "权利待核验"

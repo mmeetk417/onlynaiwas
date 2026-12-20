@@ -50,14 +50,15 @@ const { chromium } = require("playwright"),
     await p.locator(".layers .row").nth(1).waitFor();
     await p.locator("select.push").selectOption("jpg");
     await dl("layers.jpg");
-    await click("GIF 制作");
+    await click("制作 GIF");
+    await click("多张图拼接 / 逐帧编辑");
     await p.locator(".picker button").first().click();
     await p.locator(".frames button").nth(1).waitFor();
     await p.getByTitle("前移").click();
     await p.locator(".stage .short").fill("240");
     await dl("two.gif");
     console.log("guest, draft, sticker, history, JPG, ordered GIF passed");
-    await click("视频换角色");
+    await click("替换视频人物");
     await p
       .locator('input[accept*="video/mp4"]')
       .setInputFiles("tests/out/shapes.mp4");

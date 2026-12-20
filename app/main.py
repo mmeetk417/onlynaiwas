@@ -5,7 +5,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.exc import IntegrityError
 from .db import *
 from .agent import catalog, Assistant, read, receipts
-from .video import Params, MODES, jobs
+from .video import Params, MODES, jobs, MotionRequest, MOTION
 from .media import PRIVATE, put, put_bytes, locate
 
 hasher = PasswordHasher(time_cost=3, memory_cost=32768, parallelism=1)
@@ -120,6 +120,7 @@ def me(req: Request, res: Response, db=DB):
         user=profile(db, s.owner),
         **catalog.filters(),
         modes=MODES,
+        motion=MOTION,
         configured={
             k: configured(k + "_API_KEY") for k in ["VIGGLE", "DEEPSEEK", "IMAGE"]
         },
@@ -384,7 +385,8 @@ def save(d: dict, db=DB, s=AUTH):
 def remove(key: str, db=DB, s=AUTH):
     r = own(db, key, s.owner)
     check(
-        r.kind == "work" or (r.kind == "job" and r.data["state"] in ["完成", "失败"]),
+        r.kind == "work"
+        or (r.kind == "job" and r.data["state"] in ["完成", "失败", "转码待重试"]),
         "任务尚未结束",
     )
     db.delete(r)
@@ -404,8 +406,10 @@ def create(d: dict, db=DB, s=AUTH):
             catalog.one(base)
     method = d.get("method", "local")
     check(method in ("image", "deepseek", "local"))
-    if method != "local":
-        check(d.get("confirm") is True, "需要明确确认")
+    if method != "local" and d.get("confirm") is not True:
+        service = "IMAGE_API_KEY" if method == "image" else "DEEPSEEK_API_KEY"
+        check(not configured(service), "请先确认将文字发送给外部服务及可能产生的费用")
+        method = "local"
     rate(db, "agent" + s.owner, 20, 60)
     catalog.reload()
     return Assistant().create(
@@ -421,6 +425,12 @@ def create(d: dict, db=DB, s=AUTH):
     )
 
 
+@app.post("/api/motion")
+def motion(d: MotionRequest, db=DB, s=AUTH):
+    rate(db, "job" + s.owner, 8, 60)
+    return jobs.motion(db, s.owner, d)
+
+
 @app.post("/api/jobs")
 def prepare(d: Params, db=DB, s=AUTH):
     rate(db, "job" + s.owner, 8, 60)
@@ -430,7 +440,7 @@ def prepare(d: Params, db=DB, s=AUTH):
 @app.post("/api/confirm/{key}")
 def confirm(key: str, d: dict, db=DB, s=AUTH):
     check(d.get("confirm") is True, "请确认费用及上传文件")
-    return jobs.confirm(db, s.owner, key, d.get("credits"))
+    return jobs.confirm(db, s.owner, key, d.get("credits"), d.get("rights"))
 
 
 @app.get("/api/jobs")
@@ -446,6 +456,10 @@ def status(key: str, db=DB, s=AUTH):
 @app.post("/api/resume/{key}")
 def resume(key: str, db=DB, s=AUTH):
     r = own(db, key, s.owner, "job")
+    if r.data.get("mp4") and r.data["state"] == "转码待重试":
+        r.update(state="正在转码", error="", next=now())
+        db.commit()
+        return r.public()
     check(
         r.data.get("remote") and r.data["state"] == "待恢复", "没有可恢复的服务商任务"
     )

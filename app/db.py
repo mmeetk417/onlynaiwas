@@ -165,7 +165,7 @@ def clean():
         ]:
             db.execute(delete(Row).where(Row.kind == kind, Row.ts < now() - life))
         refs = set()
-        for r in items(db, "work") + items(db, "job"):
+        for r in items(db, "work") + items(db, "job") + items(db, "quote"):
             if (
                 r.kind == "job"
                 and r.ts < now() - 86400 * 3

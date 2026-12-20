@@ -63,8 +63,9 @@ const paid = computed(() => !["gif", "mp4"].includes(p.mode));
 const output = computed(() =>
   active.value?.resultInfo?.fps ? active.value : null,
 );
+const videoJobs = computed(() => s.jobs.filter((j) => j.params.mode !== "h3"));
 const versions = computed(() =>
-  s.jobs.filter((j) => j.params.video === base.value?.id),
+  videoJobs.value.filter((j) => j.params.video === base.value?.id),
 );
 const info = computed(() =>
   result.value && output.value ? output.value.resultInfo : base.value,
@@ -208,7 +209,10 @@ async function poll(force = false) {
   if (
     !force &&
     !s.jobs.some(
-      (j) => !["完成", "失败", "待恢复", "提交状态未知"].includes(j.state),
+      (j) =>
+        !["完成", "失败", "待恢复", "提交状态未知", "转码待重试"].includes(
+          j.state,
+        ),
     )
   )
     return;
@@ -272,7 +276,7 @@ async function recover() {
   await poll(true);
 }
 function locate() {
-  const j = s.jobs.find(
+  const j = videoJobs.value.find(
     (j) => j.id === find.value.trim() || j.remote === find.value.trim(),
   );
   if (j) restore(j);
@@ -492,7 +496,7 @@ defineExpose({ clear, restore, setOverlay });
       </div>
     </section>
     <aside class="box props">
-      <h3>想怎么做？</h3>
+      <h3>替换视频中的人物</h3>
       <select v-model="p.mode" :disabled="result">
         <option v-for="(x, k) in s.modes" :value="k">{{ x[3] }}</option>
         <option value="gif">仅截取动图 · 免费</option>
@@ -567,7 +571,7 @@ defineExpose({ clear, restore, setOverlay });
         </button>
       </div>
       <button
-        v-for="x in (base ? versions : s.jobs).slice(0, 12)"
+        v-for="x in (base ? versions : videoJobs).slice(0, 12)"
         @click="restore(x)"
         class="tag"
       >

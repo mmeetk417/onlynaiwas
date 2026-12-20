@@ -12,6 +12,52 @@ MODES = {
     "agent": (5, 60, 10, "Remake Agent · 复杂指令"),
 }
 
+# Viggle H3 first-frame mode, https://docs.viggle.ai/v1/video/first-frame-to-video
+# Keep this separate from the driving-video models and their tariff.
+MOTION = dict(
+    provider="Viggle H3",
+    seconds=[5, 8, 10, 15],
+    resolution="768p",
+    quality="high",
+    enhance=False,
+    rate=1,
+    edge=480,
+    fps=12,
+    maxBytes=20 * 1048576,
+)
+
+
+class MotionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    image: str = Field(pattern=r"^file-[\w-]{1,90}$")
+    prompt: str = Field(min_length=1, max_length=500)
+    seconds: int = Field(strict=True)
+    nonce: str = Field(pattern=r"^[a-zA-Z0-9_-]{16,80}$")
+
+
+def motion_cost(seconds):
+    check(seconds in MOTION["seconds"], "请选择支持的动画时长")
+    credits = seconds * MOTION["rate"]
+    return dict(
+        credits=credits,
+        usd=round(credits * 0.01, 2),
+        seconds=seconds,
+        provider=MOTION["provider"],
+        rate=MOTION["rate"],
+        resolution=MOTION["resolution"],
+        enhance=MOTION["enhance"],
+        quality=MOTION["quality"],
+        label="首帧动画",
+        actual=None,
+    )
+
+
+def aspect_ratio(info):
+    ratio = info["width"] / info["height"]
+    ratios = [(1, 1), (4, 3), (3, 4), (16, 9), (9, 16), (21, 9)]
+    w, h = min(ratios, key=lambda r: abs(math.log(ratio * r[1] / r[0])))
+    return f"{w}:{h}"
+
 
 class Params(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
@@ -60,6 +106,32 @@ class Viggle:
         return {"Authorization": "Bearer " + key}
 
     def submit(self, id, p):
+        if p["mode"] == "h3":
+            with (PRIVATE / p["image"]).open("rb") as frame:
+                r = httpx.post(
+                    self.root + "/videos",
+                    data={
+                        "prompt": p["prompt"],
+                        "quality": p["quality"],
+                        "duration_s": str(p["seconds"]),
+                        "resolution": p["resolution"],
+                        "enhance": "false",
+                        "aspect_ratio": p["aspect_ratio"],
+                    },
+                    files={
+                        "first_frame_image": (
+                            "first." + p["ext"],
+                            frame,
+                            "image/" + p["ext"],
+                        )
+                    },
+                    headers={**self.headers(), "X-Request-Id": id},
+                    timeout=120,
+                )
+                key = r.raise_for_status().json()["id"]
+                if not re.fullmatch(r"vid_[\w-]{1,116}", key):
+                    raise ValueError()
+                return key
         remix = p["mode"] == "remix"
         data = {"background_mode": "original"} if remix else {"enhance_mode": p["mode"]}
         if p["mode"] == "agent" and p["prompt"]:
@@ -126,6 +198,55 @@ class Jobs:
     def __init__(self, provider=None):
         self.provider = provider or Viggle()
 
+    def motion(self, db, user, request):
+        check(
+            account(db, user).data.get("daily", 0) > 0,
+            "该账号尚未开通 AI 动作，请联系机主授权，或使用免费特效",
+            403,
+        )
+        self.provider.headers()
+        key = "quote-" + hid("h3:" + user + request.nonce)
+        image = locate(db, user, request.image)
+        check(
+            image.get("origin") == "upload"
+            and image["format"] in ("jpeg", "png", "webp")
+            and image.get("frames") == 1
+            and image["bytes"] <= MOTION["maxBytes"],
+            "请使用单张 PNG、JPG 或 WebP 静态图片，最大 20 MiB",
+        )
+        price = motion_cost(request.seconds)
+        check(bool(request.prompt.strip()), "请先描述动作")
+        params = dict(
+            **request.model_dump(),
+            mode="h3",
+            ext=image["format"],
+            aspect_ratio=aspect_ratio(image),
+            quality=price["quality"],
+            resolution=price["resolution"],
+            edge=MOTION["edge"],
+            fps=MOTION["fps"],
+        )
+        old = db.get(Row, key)
+        if old:
+            check(
+                old.owner == user and old.data["params"] == params,
+                "请求号已被使用",
+                409,
+            )
+            return old.public()
+        data = dict(
+            params=params,
+            price=price,
+            refs=[request.image],
+            hashes=[image["sha"]],
+            state="待确认",
+            created=now(),
+            next=0,
+        )
+        row = add(db, "quote", user, data, key)
+        db.commit()
+        return row.public()
+
     def prepare(self, db, user, p):
         mode = p["mode"]
         paid = mode in MODES
@@ -179,21 +300,39 @@ class Jobs:
         db.commit()
         return row.public()
 
-    def confirm(self, db, user, key, credits):
-        q = own(db, key, user, "quote")
+    def confirm(self, db, user, key, credits, rights=False):
+        q = db.get(Row, key, with_for_update=True)
+        check(q and q.kind == "quote" and q.owner == user, "预估不存在或无权访问", 404)
         job = "job-" + key[6:]
         r = db.get(Row, job)
         if r:
             return own(db, job, user, "job").public()
+        check(not q.data.get("confirmed"), "这次生成已确认过，请查看创作历史", 409)
         check(q.ts >= now() - 900, "确认已过期，请重新预估")
         price = q.data["price"]
+        params = q.data["params"]
+        if params["mode"] == "h3":
+            check(rights is True, "请先确认图片使用权及向 Viggle 上传的许可")
+            check(
+                locate(db, user, params["image"])["sha"] == q.data["hashes"][0],
+                "首帧已变更，请重新选择",
+            )
+            expected = motion_cost(params["seconds"])
+        else:
+            expected = cost(params["mode"], price["seconds"])
         check(
-            price == cost(q.data["params"]["mode"], price["seconds"])
-            and credits == price["credits"],
+            price == expected and credits == price["credits"],
             "费率已变更，请重新确认",
         )
         spend(db, user, credits)
-        r = add(db, "job", user, {**q.data, "state": "等待上传", "created": now()}, job)
+        q.update(confirmed=now())
+        r = add(
+            db,
+            "job",
+            user,
+            {**q.data, "state": "等待上传", "created": now(), "rights": rights is True},
+            job,
+        )
         db.commit()
         return r.public()
 
@@ -215,8 +354,27 @@ class Jobs:
             )
 
         state = d["state"]
-        if state in ["完成", "失败", "待恢复", "提交状态未知"]:
+        if state in ["完成", "失败", "待恢复", "提交状态未知", "转码待重试"]:
             return
+        if p["mode"] == "h3" and d.get("mp4"):
+            # MP4 and refs are committed before entering the local codec. No POST on restart.
+            try:
+                convert = dict(
+                    mode="gif",
+                    video=d["mp4"],
+                    start=0,
+                    end=d["mp4Info"]["ms"] / 1000,
+                    crop=(0, 0, 1, 1),
+                    fps=p["fps"],
+                    edge=p["edge"],
+                    loop=True,
+                )
+                return done(Encode().run(db, r.owner, convert))
+            except Exception:
+                db.rollback()
+                return save(
+                    "转码待重试", error="原视频已保留，可免费重试转 GIF 或下载 MP4"
+                )
         if state == "等待上传":
             save("上传中")
             try:
@@ -281,11 +439,29 @@ class Jobs:
             and isinstance(v, (str, int, float))
         }
         if status in ("failed", "cancelled"):
-            return save("失败", error="服务商已取消或生成失败", last=now())
+            error = m.get("error")
+            low = (
+                isinstance(error, dict) and error.get("code") == "INSUFFICIENT_CREDITS"
+            )
+            return save(
+                "失败",
+                error="Viggle 积分不足" if low else "服务商已取消或生成失败",
+                last=now(),
+            )
         if status == "ready":
             save("取回视频", last=now())
             try:
-                return done(self.provider.take(m["video_url"], db, r.owner))
+                row = self.provider.take(m["video_url"], db, r.owner)
+                if p["mode"] == "h3":
+                    return save(
+                        "正在转码",
+                        mp4=row.id,
+                        mp4Info=row.data,
+                        error="",
+                        refs=[*d["refs"], row.id],
+                        next=0,
+                    )
+                return done(row)
             except Exception:
                 db.rollback()
                 state = "取回视频"
@@ -312,7 +488,13 @@ class Jobs:
                             r
                             for r in items(db, "job")
                             if r.data["state"]
-                            not in ("完成", "失败", "待恢复", "提交状态未知")
+                            not in (
+                                "完成",
+                                "失败",
+                                "待恢复",
+                                "提交状态未知",
+                                "转码待重试",
+                            )
                             and r.data["next"] <= now()
                         ]
                         if pending:

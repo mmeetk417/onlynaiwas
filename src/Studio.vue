@@ -49,6 +49,7 @@ import {
   clearImages,
 } from "./canvas";
 import Video from "./Video.vue";
+import Motion from "./Motion.vue";
 const confirm = window.confirm.bind(window);
 const emit = defineEmits(["home", "library"]);
 const d = ref<any>(freshDoc()),
@@ -76,6 +77,26 @@ const undo = ref<string[]>([]),
 const current = computed(() => d.value.frames[idx.value]),
   layer = computed(() => d.value.layers[active.value]);
 const gif = computed(() => s.tool === "GIF 制作");
+const motion = ref<any>();
+const manual = ref(false);
+const single = computed(() => gif.value && !manual.value);
+let lastCanvas = "";
+async function chooseMode(v: string) {
+  if (v !== "GIF 制作") return switchMode(v);
+  switchMode(v);
+  manual.value = false;
+  if (current.value && !current.value.animated && d.value.frames.length === 1) {
+    const fingerprint = JSON.stringify(d.value);
+    if (fingerprint !== lastCanvas) {
+      if (
+        await motion.value.useCanvas(
+          await output(d.value, idx.value, "png", () => {}),
+        )
+      )
+        lastCanvas = fingerprint;
+    }
+  }
+}
 let moving: any,
   raf = 0;
 function snap() {
@@ -100,10 +121,15 @@ function draw() {
 function animate() {
   cancelAnimationFrame(raf);
   draw();
-  if (s.tab === "studio" && current.value?.animated && !document.hidden)
+  if (
+    s.tab === "studio" &&
+    c.value &&
+    current.value?.animated &&
+    !document.hidden
+  )
     raf = requestAnimationFrame(animate);
 }
-watch([() => s.tab, () => s.tool, current], () => nextTick(animate));
+watch([() => s.tab, () => s.tool, current, single], () => nextTick(animate));
 watch(d, () => nextTick(draw), { deep: true });
 function clear() {
   d.value = freshDoc();
@@ -118,6 +144,8 @@ function clear() {
   overlayJob.value = null;
   clearImages();
   video.value?.clear();
+  motion.value?.reset();
+  lastCanvas = "";
   closePreview();
 }
 async function hydrate() {
@@ -143,12 +171,19 @@ async function restore(x: any) {
   await hydrate();
 }
 function job(x: any) {
+  if (x.params.mode === "h3") {
+    switchMode("GIF 制作");
+    manual.value = false;
+    motion.value.restore(x);
+    return;
+  }
   s.tool = "视频换角色";
   video.value.restore(x);
 }
-defineExpose({ open, restore, clear, job });
+defineExpose({ open, restore, clear, job, chooseMode });
 function switchMode(v: string) {
   s.tool = v;
+  manual.value = gif.value;
   type.value = gif.value ? "gif" : "png";
   panel.value = "素材";
 }
@@ -167,6 +202,7 @@ async function open(x: any, append = false) {
     h = img.naturalHeight,
     scale = Math.min(1, 1800 / Math.max(w, h));
   if (!append) {
+    lastCanvas = "";
     mark();
     lines.value = [];
     mode.value = "";
@@ -222,7 +258,12 @@ async function sticker(x: any) {
   panel.value = "属性";
 }
 function add(text = "今天也要开心") {
-  if (window.innerWidth <= 910) nextTick(() => document.querySelector('.editor .props textarea[placeholder="输入文字"]')?.scrollIntoView({block:"center"}))
+  if (window.innerWidth <= 910)
+    nextTick(() =>
+      document
+        .querySelector('.editor .props textarea[placeholder="输入文字"]')
+        ?.scrollIntoView({ block: "center" }),
+    );
   mark();
   d.value.layers.push({
     text,
@@ -306,6 +347,7 @@ function reset() {
 }
 async function make(fresh = false) {
   if (!prompt.value.trim() || busy.value) return;
+  if (gif.value) return;
   const paid =
     method.value !== "local" &&
     s.configured?.[method.value === "image" ? "IMAGE" : "DEEPSEEK"];
@@ -325,7 +367,7 @@ async function make(fresh = false) {
       q: prompt.value,
       base: current.value?.id || "",
       count: d.value.frames.length,
-      method: method.value,
+      method: paid ? method.value : "local",
       fresh,
       confirm: !!paid,
       nonce: nonce(),
@@ -350,7 +392,7 @@ async function make(fresh = false) {
         layer.value.text = r.lines[0];
       } else add(r.lines[0]);
     }
-    if (r.spec.format === "gif") switchMode("GIF 制作");
+    if (r.spec.format === "gif") await chooseMode("GIF 制作");
     panel.value = "属性";
     notify(r.log.at(-1));
   } finally {
@@ -420,6 +462,7 @@ function keys(e: KeyboardEvent) {
   if (
     s.tab !== "studio" ||
     s.login ||
+    single.value ||
     s.tool === "视频换角色" ||
     ["INPUT", "TEXTAREA", "SELECT"].includes((e.target as any)?.tagName)
   )
@@ -463,9 +506,15 @@ watch(
         <button
           v-for="v in ['图片编辑', 'GIF 制作', '视频换角色']"
           :class="{ active: s.tool === v }"
-          @click="switchMode(v)"
+          @click="chooseMode(v)"
         >
-          {{ v }}
+          {{
+            v === "图片编辑"
+              ? "编辑图片"
+              : v === "GIF 制作"
+                ? "制作 GIF"
+                : "替换视频人物"
+          }}
         </button>
       </div>
       <button class="btn push" @click="emit('library')">
@@ -478,12 +527,26 @@ watch(
       @gif="open"
       @overlay="overlay"
     />
-    <template v-if="s.tool !== '视频换角色'">
+    <Motion
+      v-show="single"
+      :visible="single && s.tab === 'studio'"
+      ref="motion"
+      @edit="open"
+      @manual="manual = true"
+    />
+    <template v-if="s.tool !== '视频换角色' && !single">
+      <div v-if="gif" class="row manual-header">
+        <button class="btn" @click="chooseMode('GIF 制作')">
+          <ChevronLeft />一张图生成动作
+        </button>
+        <b>逐帧编辑</b>
+        <small>添加多张图片或打开已有动图，调整顺序和停留时间。</small>
+      </div>
       <div class="row mobile">
         <button @click="panel = panel === '素材' ? '' : '素材'">
           素材与贴纸</button
         ><button @click="panel = panel === '属性' ? '' : '属性'">
-          图层与助手
+          {{ gif ? "图层与属性" : "图层与助手" }}
         </button>
       </div>
       <div class="editor">
@@ -643,27 +706,35 @@ watch(
           <small v-if="busy">{{ busy }}</small>
         </div>
         <aside class="box props" :class="{ visible: panel === '属性' }">
-          <h3><Sparkles />创作助手</h3>
-          <textarea
-            v-model="prompt"
-            rows="3"
-            placeholder="奶娃躺在床上不想上早八，配一句抽象文案"
-          ></textarea>
-          <div class="row">
-            <select v-model="method">
-              <option value="local">本地规则</option>
-              <option value="deepseek">DeepSeek 配文</option>
-              <option value="image">AI 生图</option></select
-            ><button class="primary push" @click="make()" :disabled="!!busy">
-              创作
-            </button>
-          </div>
-          <template v-if="mode"
-            ><small>{{ mode }} · {{ d.log.join(" → ") }}</small
-            ><button class="tag" v-for="t in lines" @click="add(t)">
-              {{ t }}</button
-            ><button class="text" @click="make(true)">换一组</button></template
-          >
+          <template v-if="!gif">
+            <h3><Sparkles />创作助手</h3>
+            <textarea
+              v-model="prompt"
+              rows="3"
+              placeholder="奶娃躺在床上不想上早八，配一句抽象文案"
+            ></textarea>
+            <div class="row">
+              <select v-model="method">
+                <option value="local">选图配文 · 免费</option>
+                <option v-if="s.configured?.DEEPSEEK" value="deepseek">
+                  DeepSeek 配文
+                </option>
+                <option v-if="s.configured?.IMAGE" value="image">
+                  AI 生图
+                </option></select
+              ><button class="primary push" @click="make()" :disabled="!!busy">
+                创作
+              </button>
+            </div>
+            <template v-if="mode"
+              ><small>{{ mode }} · {{ d.log.join(" → ") }}</small
+              ><button class="tag" v-for="t in lines" @click="add(t)">
+                {{ t }}</button
+              ><button class="text" @click="make(true)">
+                换一组
+              </button></template
+            >
+          </template>
           <h3>图层与属性</h3>
           <div class="layers">
             <div

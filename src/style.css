@@ -682,6 +682,9 @@ label.btn {
 .toolhead h1 {
   font-size: 24px;
 }
+.manual-header {
+  margin-bottom: 14px;
+}
 .mobile {
   display: none;
 }
@@ -1145,6 +1148,7 @@ label.btn {
   }
   .toolhead .tabs button {
     flex: 1;
+    padding-inline: 3px;
   }
   .profile,
   .workshop {

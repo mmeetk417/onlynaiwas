@@ -184,7 +184,15 @@ class VideoTests(unittest.TestCase):
                 db,
                 "file",
                 "u",
-                dict(sha="B", origin="upload", bytes=640, format="png", frames=1),
+                dict(
+                    sha="B",
+                    origin="upload",
+                    bytes=640,
+                    format="png",
+                    frames=1,
+                    width=128,
+                    height=96,
+                ),
                 "file-char",
             )
             db.commit()
@@ -266,6 +274,103 @@ class VideoTests(unittest.TestCase):
                 self.assertEqual(Viggle().submit("req", p), "vid_mock")
         with self.assertRaises(HTTPException):
             Viggle().take("https://viggle.ai.invalid/demo", None, "u")
+
+    def test_motion_contract(self):
+        fake = Fake()
+        j = Jobs(fake)
+        with Session(engine, expire_on_commit=False) as db:
+            req = MotionRequest(
+                image="file-char", prompt="圆点从左向右滚动", seconds=5, nonce=ident()
+            )
+            for bad in [4, 16, 0]:
+                with self.assertRaises(HTTPException):
+                    j.motion(db, "u", req.model_copy(update=dict(seconds=bad)))
+            with self.assertRaises(HTTPException):
+                j.motion(db, "u", req.model_copy(update=dict(image="file-clip")))
+            with self.assertRaises(HTTPException):
+                j.motion(db, "u", req.model_copy(update=dict(prompt="  ")))
+            with self.assertRaises(HTTPException):
+                j.motion(db, "guest-1", req)
+            add(db, "user", "restricted", dict(daily=0), "restricted")
+            db.flush()
+            with self.assertRaises(HTTPException):
+                j.motion(db, "restricted", req)
+            q = j.motion(db, "u", req)
+            self.assertEqual(q, j.motion(db, "u", req))
+            self.assertEqual((q["price"]["credits"], q["price"]["usd"]), (5, 0.05))
+            self.assertEqual(motion_cost(15)["credits"], 15)
+            self.assertEqual(fake.posts, 0)
+            with self.assertRaises(HTTPException):
+                j.confirm(db, "u", q["id"], 5)
+            with self.assertRaises(HTTPException):
+                j.confirm(db, "u", q["id"], 6, True)
+            with self.assertRaises(HTTPException):
+                j.confirm(db, "restricted", q["id"], 5, True)
+
+            def post(url, files, data, **kw):
+                self.assertEqual(url, "https://apis.viggle.ai/v1/videos")
+                self.assertEqual(list(files), ["first_frame_image"])
+                self.assertEqual(files["first_frame_image"][1].read(), png())
+                self.assertEqual(
+                    data,
+                    dict(
+                        prompt=req.prompt,
+                        quality="high",
+                        duration_s="5",
+                        resolution="768p",
+                        enhance="false",
+                        aspect_ratio="4:3",
+                    ),
+                )
+                return httpx.Response(
+                    200,
+                    json=dict(id="vid_test"),
+                    request=httpx.Request("POST", "https://mock.invalid"),
+                )
+
+            with (
+                patch.object(Viggle, "headers", return_value={}),
+                patch.object(httpx, "post", post),
+            ):
+                self.assertEqual(Viggle().submit("req", q["params"]), "vid_test")
+
+    def test_motion_recovery(self):
+        fake = Fake()
+        j = Jobs(fake)
+        with Session(engine, expire_on_commit=False) as db:
+            req = MotionRequest(
+                image="file-char", prompt="蓝色圆点滚动", seconds=5, nonce=ident()
+            )
+            q = j.motion(db, "u", req)
+            args = db, "u", q["id"], 5, True
+            key = j.confirm(*args)["id"]
+            self.assertEqual(j.confirm(*args)["id"], key)
+            r = db.get(Row, key)
+            j.step(db, r)
+            j.step(db, r)
+            self.assertEqual(r.data["state"], "排队")
+            fake.ready = True
+            j.step(db, r)
+            self.assertEqual(r.data["mp4"], "file-clip")
+        with Session(engine, expire_on_commit=False) as db:
+            j = Jobs(fake)
+            r = db.get(Row, key)
+            with patch.object(Encode, "run", side_effect=TimeoutError):
+                j.step(db, r)
+            self.assertEqual(r.data["state"], "转码待重试")
+            from app.main import resume
+
+            resume(key, db, Mock(owner="u"))
+            j.step(db, r)
+            self.assertEqual(r.data["state"], "完成")
+            with Image.open(PRIVATE / r.data["result"]) as gif:
+                self.assertGreater(gif.n_frames, 50)
+                self.assertEqual(gif.info["loop"], 0)
+            self.assertEqual(fake.posts, 1)
+            self.assertEqual(fake.calls, 2)
+            self.assertTrue(
+                set(["file-clip", "file-char", r.data["result"]]) <= set(r.data["refs"])
+            )
 
     def test_restart(self):
         fake = Fake()

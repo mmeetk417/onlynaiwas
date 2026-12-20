@@ -6,7 +6,10 @@
 
 - Windows 双击 `打开网页.cmd`。浏览器用 [本机入口](http://127.0.0.1:18080/)，[下载客户端](http://127.0.0.1:18080/download/OnlyNaiwas-1.0.0-x64.exe)。只在本机回环地址转发到 [3080 私网地址](http://100.124.27.124:8080/)。退出转发用 `关闭网页转发.cmd`。Windows 重启后重新打开脚本。
 - 依赖 Tailscale 已连接、Windows OpenSSH 已信任并能通过密钥登录 mobman。客户端读取打包页面，默认走 Tailscale 直连，齿轮中可改为本机转发入口。安装包未签名。只用于可信私网，不配置公网转发。手机需同一受信 Tailscale 网络，部分浏览器的动画解码仅在安全上下文可用。
-- 点收藏或保存时可登录。编辑器拖拽底图或图层，Ctrl+Z / Ctrl+Y 撤销重做，Delete 删除图层，Ctrl+S 存草稿。GIF 模式逐个选图，左右箭头排序。视频先选片段，再本地转码或预估付费任务。
+- [编辑图片](http://127.0.0.1:18080/#edit) 可以拖拽底图和图层，Ctrl+Z / Ctrl+Y 撤销重做，Delete 删除图层，Ctrl+S 存草稿。
+- [制作 GIF](http://127.0.0.1:18080/#gif) 选一张图片，写动作，例如“慢慢握拳，抬头看向镜头”。从编辑图片切过来会带入静态画布。点生成可核对首帧、描述、时长、比例和费用。只有已授权用户明确同意上传和费用后才会向 Viggle 发送。图库素材需要自行核实授权。生成后可下载原 MP4 或循环 GIF，也能回工坊配字。刷新后到最近的 AI 动图任务或创作历史中找回。取回或转码失败只恢复对应步骤，不重复提交。
+- 飘雪、星星闪烁、爱心上浮和镜头推进为免费整图特效，浏览器合成，图片与结果保存在私网服务。多张图拼接和已有动图的配字从逐帧编辑进入。
+- [替换视频人物](http://127.0.0.1:18080/#replace) 上传视频和有权使用的角色图，先选片段，再预估费用。也可以免费截取 GIF 或 MP4。
 - 原件来自 [NaiwaHub 归档](https://github.com/fisher-byte/NaiwaHub) 和[角色透明 PNG](https://naiwahub.com/zh/assets/transparent-png)。遵守[使用条款](https://naiwahub.com/zh/terms)和各项署名。服务器保留 meta/RIGHTS.md、sources.json、LICENSES 和 data/receipts。仅私网查阅，编辑者自行确认授权。头像和贴纸从私网动态读取，安装包没有图库。图标为项目原创。
 
 ## 更新和运行
@@ -51,9 +54,11 @@ runtime/bin/python -m app.sync on stableID
 
 ## 共享服务
 
+单图动作使用 [Viggle H3 首帧模式](https://docs.viggle.ai/v1/video/first-frame-to-video)，与换人共用服务器 Viggle 配置及账户限额。app/video.py 中的 MOTION 采用 high、768p、enhance=false，每秒 1 积分，可选 5、8、10、15 秒。收费以[官方定价](https://docs.viggle.ai/v1/pricing)为准。原视频取回后以 FFmpeg 本地转换为长边至多 480 像素、12 fps 的循环 GIF。
+
 服务器私密目录 `~/.config/onlynaiwas` 权限 700，各文件 600。Viggle 使用 viggle 文件或 VIGGLE_API_KEY_FILE，DPAPI 转移脚本仅需在首次设置或换钥时由原 Windows 账号运行 `.\ops\rotate.ps1`。DeepSeek 和生图分别从 deepseek_api_key 和 image_api_key 读取。可在服务器私密 settings 中按 .env.example 设置文件路径和模型。更改后 `systemctl --user restart onlynaiwas-api`。不要把真实密钥写进仓库或浏览器。
 
-只有机主在服务器终端操作授权。先在网页注册，将下方示例账号替换为登录名。限额按北京时间日期累计，Viggle 以预留积分计，其他外部请求每次占一单位，共享同一上限。这是防止超用的内部预算，非账单。失败和状态不明时不自动退回内部额度。
+只有机主可以授权。先在网页注册，机主可在已有 SSH 权限的 Windows 电脑上双击「管理AI授权.cmd」，输入登录账号和每日积分上限，核对后输入 YES。输入 0 可撤销。脚本不读取 Viggle 密钥。也可在服务器终端使用下列命令，将示例账号替换为登录名。限额按北京时间日期累计，Viggle 以预留积分计，其他外部请求每次占一单位，共享同一上限。这是防止超用的内部预算，非账单。失败和状态不明时不自动退回内部额度。
 
 ```bash
 cd ~/apps/onlynaiwas
@@ -87,6 +92,11 @@ node tests/desktop.cjs "$env:LOCALAPPDATA\Programs\OnlyNaiwas-V1\Only奶娃s.exe
 node tests/persistence.cjs
 node tests/images.cjs
 node tests/images.cjs "$env:LOCALAPPDATA\Programs\OnlyNaiwas-V1\Only奶娃s.exe"
+node tests/motion.cjs
+node tests/motion.cjs "$env:LOCALAPPDATA\Programs\OnlyNaiwas-V1\Only奶娃s.exe"
+.venv\Scripts\python tests/motion_flow.py
 ```
 
 单元测试使用临时数据库和模拟服务。浏览器回归会注册隔离账号，测试凭据仅以当前用户 DPAPI 短期保存。安装版回归使用独立测试配置目录。tests/live.py 用于未配置文本与生图服务的环境。验收不提交付费请求。
+
+先执行 npm run build 和 tests/pattern.py 再运行 tests/motion_flow.py。该测试只在回环地址使用临时 SQLite 和合成视频，覆盖授权、报价、取消、确认、刷新恢复与转码保存。tests/motion.cjs 在实际私网服务上测试免费 GIF 与页面互通，拦截确认付费请求。
