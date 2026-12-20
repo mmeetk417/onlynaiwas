@@ -441,16 +441,27 @@ defineExpose({ clear, restore, setOverlay });
         >
         <template v-if="active.price?.provider"
           ><small
-            >最近查询 {{ stamp(active.last) }} · 估算
-            {{ active.price.credits }} 积分 · 实际结算未提供</small
-          ><small v-if="active.params.mode === 'remix'"
+            >最近查询 {{ stamp(active.last) }} ·
+            {{
+              active.price.actual != null
+                ? "本次实际消耗 " + active.price.actual + " 积分"
+                : "估算 " + active.price.credits + " 积分，实际结算未提供"
+            }}</small
+          ><small v-if="active.state === '取回视频'"
+            >视频已生成，正在取回原文件。</small
+          >
+          <small
+            v-else-if="
+              active.params.mode === 'remix' &&
+              ['排队', '生成中'].includes(active.state)
+            "
             >{{ active.details?.stage || "服务商未提供" }} ·
             {{
               active.details?.progress != null
                 ? active.details.progress + "%"
                 : "服务商未提供"
             }}</small
-          ><small v-else
+          ><small v-else-if="active.state === '排队' && !active.readyAt"
             >排位 {{ active.details?.queue_position ?? "服务商未提供" }} ·
             预计等待（秒）
             {{

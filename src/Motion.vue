@@ -455,7 +455,17 @@ defineExpose({ reset, restore, useCanvas });
           >已等待 {{ Math.max(0, Math.floor(clock - task.created)) }} 秒 ·
           最近查询 {{ stamp(task.last) }}</small
         >
-        <small v-if="pending && !task.mp4"
+        <small v-if="task.state === '取回视频'">
+          视频已生成。{{
+            task.error && task.next > clock
+              ? "将在 " + Math.ceil(task.next - clock) + " 秒后重试下载。"
+              : "正在下载原视频。"
+          }}
+        </small>
+        <small v-else-if="task.state === '正在转码'"
+          >原视频已保存，正在本地转换 GIF。</small
+        >
+        <small v-else-if="task.state === '排队' && !task.readyAt"
           >排位 {{ task.details?.queue_position ?? "服务商未提供" }} · 预计等待
           {{
             task.details?.estimated_wait_seconds != null
@@ -485,7 +495,11 @@ defineExpose({ reset, restore, useCanvas });
           <small
             >{{ task.params.prompt }}<br />请求号 {{ task.id }}<br />{{
               task.remote
-            }}<br />估算 {{ task.price.credits }} 积分，实际结算未提供</small
+            }}<br />{{
+              task.price.actual != null
+                ? "本次实际消耗 " + task.price.actual + " 积分"
+                : "估算 " + task.price.credits + " 积分，实际结算未提供"
+            }}</small
           >
         </details>
       </div>

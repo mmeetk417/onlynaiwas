@@ -63,6 +63,9 @@ const crypto = require("node:crypto");
     await p.locator(".motion-log summary").click();
     await p.locator(".motion-log button").first().click();
     await p.getByText("下载 GIF", { exact: true }).waitFor();
+    await click("任务详情");
+    assert.match(await p.locator(".motion-task").innerText(), /本次实际消耗 5 积分/);
+    assert.doesNotMatch(await p.locator(".motion-task").innerText(), /预计等待/);
     assert.equal(
       await p.getByLabel("动作描述").inputValue(),
       "色块从左向右移动",

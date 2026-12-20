@@ -275,6 +275,32 @@ class VideoTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             Viggle().take("https://viggle.ai.invalid/demo", None, "u")
 
+    def test_download_policy(self):
+        url = (
+            "https://"
+            + Viggle.outputs_host
+            + "/outputs/video.mp4?X-Amz-Signature=fixture"
+        )
+        self.assertTrue(Viggle.trusted_result(url))
+        self.assertTrue(Viggle.trusted_result("https://cdn.viggle.ai/test.mp4"))
+        for bad in [
+            url.replace("https:", "http:"),
+            url.replace(Viggle.outputs_host, "other.r2.cloudflarestorage.com"),
+            url.replace("/outputs/", "/other/"),
+            url.replace("/outputs/", "/outputs/%2e%2e/"),
+            url.replace("https://", "https://user@"),
+            url.split("?")[0],
+            None,
+        ]:
+            with self.assertRaises(HTTPException):
+                Viggle().take(bad, None, "u")
+        with patch.object(httpx, "stream", side_effect=TimeoutError) as request:
+            with self.assertRaises(TimeoutError):
+                Viggle().take(url, None, "u")
+            request.assert_called_once_with(
+                "GET", url, timeout=60, follow_redirects=False
+            )
+
     def test_motion_contract(self):
         fake = Fake()
         j = Jobs(fake)
@@ -350,8 +376,17 @@ class VideoTests(unittest.TestCase):
             j.step(db, r)
             self.assertEqual(r.data["state"], "排队")
             fake.ready = True
+            fake.query = Mock(
+                return_value={
+                    "status": "ready",
+                    "credits_used": 5,
+                    "video_url": "https://cdn.viggle.ai/test.mp4",
+                }
+            )
             j.step(db, r)
             self.assertEqual(r.data["mp4"], "file-clip")
+            self.assertEqual(r.data["details"], {})
+            self.assertEqual(r.data["price"]["actual"], 5)
         with Session(engine, expire_on_commit=False) as db:
             j = Jobs(fake)
             r = db.get(Row, key)
@@ -367,7 +402,8 @@ class VideoTests(unittest.TestCase):
                 self.assertGreater(gif.n_frames, 50)
                 self.assertEqual(gif.info["loop"], 0)
             self.assertEqual(fake.posts, 1)
-            self.assertEqual(fake.calls, 2)
+            self.assertEqual(fake.calls, 1)
+            fake.query.assert_called_once()
             self.assertTrue(
                 set(["file-clip", "file-char", r.data["result"]]) <= set(r.data["refs"])
             )

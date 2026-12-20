@@ -1,5 +1,5 @@
 import threading, json, re, math, time, os
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs, unquote
 from pydantic import BaseModel, Field, ConfigDict
 from typing import Literal
 import httpx
@@ -96,6 +96,8 @@ def cost(mode, seconds):
 
 class Viggle:
     root = "https://apis.viggle.ai/v1"
+    # Verified on a ready /videos response. Other R2 tenants are not trusted.
+    outputs_host = "a7d13804b8441958c1e2c5d2dad9b649.r2.cloudflarestorage.com"
 
     def headers(self):
         try:
@@ -172,15 +174,38 @@ class Viggle:
             .json()
         )
 
-    def take(self, url, db, owner):
-        u = urlparse(url)
-        check(
-            u.scheme == "https"
-            and u.port in (None, 443)
-            and not u.username
-            and (u.hostname or "").endswith(".viggle.ai"),
-            "结果域名待核验",
+    @classmethod
+    def trusted_result(cls, url):
+        if not isinstance(url, str) or "\\" in url or any(c.isspace() for c in url):
+            return False
+        try:
+            u = urlparse(url)
+            if (
+                u.scheme != "https"
+                or u.port not in (None, 443)
+                or u.username is not None
+                or u.fragment
+            ):
+                return False
+        except ValueError:
+            return False
+        host = u.hostname or ""
+        if re.fullmatch(r"[a-z0-9.-]+\.viggle\.ai", host):
+            return True
+        if host != cls.outputs_host:
+            return False
+        path = unquote(u.path)
+        query = parse_qs(u.query)
+        return (
+            path.startswith("/outputs/")
+            and path.lower().endswith(".mp4")
+            and ".." not in path.split("/")
+            and "\\" not in path
+            and bool(query.get("X-Amz-Signature"))
         )
+
+    def take(self, url, db, owner):
+        check(self.trusted_result(url), "结果域名或文件路径待核验")
         path = TMP / ident()
         with quota.reserve(106000000):
             try:
@@ -449,7 +474,18 @@ class Jobs:
                 last=now(),
             )
         if status == "ready":
-            save("取回视频", last=now())
+            price = dict(d.get("price", {}))
+            used = m.get("credits_used")
+            if type(used) in (int, float) and 0 <= used < 1000000:
+                price["actual"] = used
+            save(
+                "取回视频",
+                last=now(),
+                details={},
+                price=price,
+                error="",
+                readyAt=d.get("readyAt", now()),
+            )
             try:
                 row = self.provider.take(m["video_url"], db, r.owner)
                 if p["mode"] == "h3":
@@ -462,10 +498,18 @@ class Jobs:
                         next=0,
                     )
                 return done(row)
-            except Exception:
+            except Exception as exc:
                 db.rollback()
                 state = "取回视频"
-                return retry("取回失败，仅重新查询结果并下载")
+                if (
+                    isinstance(exc, HTTPException)
+                    and exc.detail == "结果域名或文件路径待核验"
+                ):
+                    return save(
+                        "待恢复",
+                        error="视频已生成，但下载地址待机主核验。请勿重新付费。",
+                    )
+                return retry("视频已生成，下载中断，仅重试取回，不会再次计费")
         save(
             "排队" if status in ("queued", "pending") else "生成中",
             last=now(),

@@ -67,7 +67,7 @@ runtime/bin/python -m app.db revoke '你的登录名'
 runtime/bin/python -m app.db global 300
 ```
 
-[Remix](https://docs.viggle.ai/v1/video/video-remix) 和 [Remake](https://docs.viggle.ai/v1/video/remake) 的价格与边界在 app/video.py 的 MODES 和 cost 中。费率变更时先停授权并按[定价](https://docs.viggle.ai/v1/pricing)核对。提交状态未知时保留请求号，找服务商核实，严禁盲目重发。待恢复任务只查原 ID。结果只允许 HTTPS 的 Viggle 子域，不向 CDN 传鉴权头。配置[DeepSeek](https://api-docs.deepseek.com/guides/json_mode/)及[生图](https://developers.openai.com/api/reference/resources/images/methods/generate/)前核对模型可用性与计费。
+[Remix](https://docs.viggle.ai/v1/video/video-remix) 和 [Remake](https://docs.viggle.ai/v1/video/remake) 的价格与边界在 app/video.py 的 MODES 和 cost 中。费率变更时先停授权并按[定价](https://docs.viggle.ai/v1/pricing)核对。提交状态未知时保留请求号，找服务商核实，严禁盲目重发。待恢复任务只查原 ID。下载仅允许 Viggle 的 HTTPS 子域及已核验的专用 R2 主机下带签名的 /outputs/ MP4 地址。禁止重定向，不向 CDN 传鉴权头。更换存储主机时先核对原任务返回的地址，再更新 Viggle.outputs_host。配置[DeepSeek](https://api-docs.deepseek.com/guides/json_mode/)及[生图](https://developers.openai.com/api/reference/resources/images/methods/generate/)前核对模型可用性与计费。
 
 ## 存储和备份
 

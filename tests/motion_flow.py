@@ -38,7 +38,7 @@ class Isolated:
 
     def query(self, key):
         assert key == "vid_test_local"
-        return dict(status="ready", video_url="fixture")
+        return dict(status="ready", video_url="fixture", credits_used=5)
 
     def take(self, url, db, owner):
         assert url == "fixture"
