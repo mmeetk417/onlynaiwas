@@ -37,13 +37,13 @@ services:
     environment:
       MYSQL_HOST: db
       SERVER_BUDGET: 55000000000
-      VIGGLE_API_KEY_FILE: /run/onlysecrets/viggle
+      JEEKMIND_API_KEY_FILE: /run/onlysecrets/jeekmind_api_key
     volumes:
       - ./data:/srv/data
       - ./meta:/srv/meta
       - ./reservations:/srv/reservations
       - ${HOME}/.config/onlynaiwas/dbpass:/run/onlysecrets/dbpass:ro
-      - ${HOME}/.config/onlynaiwas/viggle:/run/onlysecrets/viggle:ro
+      - ${HOME}/.config/onlynaiwas/jeekmind_api_key:/run/onlysecrets/jeekmind_api_key:ro
     healthcheck:
       test: ["CMD","python","-c","import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=4)"]
       interval: 15s

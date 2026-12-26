@@ -1,0 +1,95 @@
+@startuml
+skinparam dpi 330
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam titleFontSize 21
+skinparam titleFontColor #15364A
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam ArrowColor #36586D
+skinparam ArrowFontColor #213F53
+skinparam classBackgroundColor #F0F7FB
+skinparam classHeaderBackgroundColor #CDEAE7
+skinparam classBorderColor #36586D
+skinparam classAttributeIconSize 0
+skinparam classFontStyle bold
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageBorderColor #A2BBC9
+skinparam usecaseBackgroundColor #EFF8F7
+skinparam usecaseBorderColor #34766E
+skinparam actorBorderColor #26475B
+skinparam rectangleBorderColor #839FAE
+skinparam participantBackgroundColor #DDF3EE
+skinparam participantBorderColor #356269
+skinparam sequenceLifeLineBorderColor #5C798A
+skinparam sequenceGroupBackgroundColor #EAF3F7
+skinparam sequenceGroupBorderColor #7494A3
+skinparam sequenceMessageAlign center
+skinparam sequenceParticipantFontStyle bold
+skinparam defaultTextAlignment center
+hide footbox
+title Only奶娃s    /    类图 · 请求对象与数据校验
+
+hide circle
+hide empty members
+skinparam ranksep 62
+skinparam nodesep 45
+' app/video.py#L13
+class ReferenceInput {
+  +reference_images : list[FileId]
+}
+' app/video.py#L35
+class MotionRequest {
+  +image : FileId
+  +prompt : str
+  +seconds : int
+  +nonce : str
+}
+' app/video.py#L54
+class Params {
+  +mode : Literal
+  +video : str
+  +character : str
+  +start : float
+  +end : float
+  +crop : tuple
+  +fps : int
+  +nonce : str
+}
+' app/services.py#L392
+class CreationService {
+  +motion(d)
+  +prepare(d)
+}
+' app/video.py#L259
+class Jobs {
+  +motion(db, user, request)
+  +prepare(db, user, p)
+}
+' app/guide.py#L63
+class GuideService {
+  +reply(db, user, d)
+}
+' app/guide.py#L55
+class Question {
+  +question : str
+  +page : Literal
+  +useAI : bool
+}
+' app/guide.py#L49
+class Turn {
+  +question : str
+  +answer : str
+}
+ReferenceInput <|-- MotionRequest
+ReferenceInput <|-- Params
+CreationService ..> MotionRequest
+CreationService ..> Params
+CreationService ..> Jobs
+GuideService ..> Question
+Question --> "0..4" Turn : history
+note bottom of Jobs
+  motion 接收 MotionRequest 实例。
+  prepare 接收 Params.model_dump() 的结果。
+end note
+@enduml

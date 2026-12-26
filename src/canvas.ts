@@ -1,5 +1,5 @@
-import { state, url } from "./state";
-import { GIFEncoder, quantize, applyPalette } from "gifenc";
+import { state, url, upload, api } from "./state";
+
 export const freshDoc = () => ({
   frames: [] as any[],
   layers: [] as any[],
@@ -21,214 +21,161 @@ export const frame = (id: string, w: number, h: number, ms = 0) => ({
   animated: !!ms,
   ms,
 });
-const images = new Map<string, HTMLImageElement>();
-const originals = new WeakMap<HTMLImageElement, Blob>();
-const pending = new Map<string, Promise<HTMLImageElement>>();
-let generation = 0;
-
 class Unavailable extends Error {}
-async function readImage(id: string) {
-  const r = await fetch(url(id), {
-    cache: "no-store",
-    signal: AbortSignal.timeout(30000),
-  });
-  if (r.status === 401 || r.status === 403) {
-    state.login = "login";
-    throw new Unavailable("登录已失效，请重新登录后打开图片");
-  }
-  if (r.status === 404 || r.status === 410)
-    throw new Unavailable(id.startsWith("file-")
-      ? "文件已失效或无权访问，请重新上传"
-      : "这张素材已下架，请刷新图库后换一张");
-  if (r.status === 429 || r.status >= 500)
-    throw Error("图片服务暂时繁忙，请稍后重试");
-  if (!r.ok) throw new Unavailable("无法读取图片，请重新选择素材");
-  const b = await r.blob();
-  if (!b.size || !/^image\/(png|webp|gif|jpeg)$/i.test(b.type))
-    throw Error("没有收到有效的图片，请重新加载");
-  const img = new Image();
-  const objectUrl = URL.createObjectURL(b);
-  try {
-    await new Promise<void>((resolve, reject) => {
-      img.onload = () => img.naturalWidth && img.naturalHeight
-        ? resolve() : reject(Error("图片尺寸异常，请换一张"));
-      img.onerror = () => reject(Error("图片数据不完整或格式不受支持，请换一张或重新上传"));
-      img.src = objectUrl;
+
+class ImageCache {
+  private readonly images = new Map<string, HTMLImageElement>();
+  private readonly originals = new WeakMap<HTMLImageElement, Blob>();
+  private readonly pending = new Map<string, Promise<HTMLImageElement>>();
+  private generation = 0;
+
+  private async readImage(id: string) {
+    const r = await fetch(url(id), {
+      cache: "no-store",
+      signal: AbortSignal.timeout(30000),
     });
-    originals.set(img, b);
-    return img;
-  } finally {
-    img.onload = img.onerror = null;
-    URL.revokeObjectURL(objectUrl);
-  }
-}
-async function retrieve(id: string, start: number) {
-  for (let i = 0; ; i++) {
+    if (r.status === 401 || r.status === 403) {
+      state.login = "login";
+      throw new Unavailable("登录已失效，请重新登录后打开图片");
+    }
+    if (r.status === 404 || r.status === 410)
+      throw new Unavailable(id.startsWith("file-")
+        ? "文件已失效或无权访问，请重新上传"
+        : "这张素材已下架，请刷新图库后换一张");
+    if (r.status === 429 || r.status >= 500)
+      throw Error("图片服务暂时繁忙，请稍后重试");
+    if (!r.ok) throw new Unavailable("无法读取图片，请重新选择素材");
+    const b = await r.blob();
+    if (!b.size || !/^image\/(png|webp|gif|jpeg)$/i.test(b.type))
+      throw Error("没有收到有效的图片，请重新加载");
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(b);
     try {
-      const img = await readImage(id);
-      if (generation !== start) throw new Unavailable("画布已切换，请重新选择图片");
-      if (images.size >= 80) images.delete(images.keys().next().value);
-      images.set(id, img);
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => img.naturalWidth && img.naturalHeight
+          ? resolve() : reject(Error("图片尺寸异常，请换一张"));
+        img.onerror = () => reject(Error("图片数据不完整或格式不受支持，请换一张或重新上传"));
+        img.src = objectUrl;
+      });
+      this.originals.set(img, b);
       return img;
-    } catch (err) {
-      if (err instanceof Unavailable || start !== generation) throw err;
-      if (i === 2) {
-        if (err instanceof TypeError || err instanceof DOMException) {
-          state.net = true;
-          throw Error("图片下载中断，请检查网络后重试");
-        }
-        throw err;
-      }
-      await new Promise(resolve => setTimeout(resolve, i ? 1200 : 400));
+    } finally {
+      img.onload = img.onerror = null;
+      URL.revokeObjectURL(objectUrl);
     }
   }
-}
-export async function loadImg(id: string) {
-  if (images.has(id)) return images.get(id)!;
-  const existing = pending.get(id);
-  if (existing) return existing;
-  const task = retrieve(id, generation);
-  pending.set(id, task);
-  try { return await task; }
-  finally { if (pending.get(id) === task) pending.delete(id); }
-}
-export function clearImages() {
-  generation++;
-  pending.clear();
-  images.clear();
-}
-export function render(
-  c: HTMLCanvasElement,
-  d: any,
-  f: any,
-  override?: any,
-  overlay = false,
-  jpg = false,
-) {
-  if (c.width !== d.w) c.width = d.w;
-  if (c.height !== d.h) c.height = d.h;
-  const ctx = c.getContext("2d", { willReadFrequently: true })!;
-  ctx.clearRect(0, 0, d.w, d.h);
-  if (jpg) {
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, d.w, d.h);
-  }
-  if (f && !overlay) {
-    const img = override || images.get(f.id),
-      z = Math.min(d.w / f.w, d.h / f.h) * f.z;
-    if (img)
-      ctx.drawImage(
-        img,
-        f.x * d.w - (f.w * z) / 2,
-        f.y * d.h - (f.h * z) / 2,
-        f.w * z,
-        f.h * z,
-      );
-  }
-  for (const a of d.layers) {
-    ctx.save();
-    ctx.translate(a.x * d.w, a.y * d.h);
-    if (a.src) {
-      const img = images.get(a.src);
-      if (img) {
-        a.bw = a.size;
-        a.bh = (a.size * img.height) / img.width;
-        ctx.drawImage(img, -a.bw / 2, -a.bh / 2, a.bw, a.bh);
-      }
-    } else {
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.lineJoin = "round";
-      ctx.font =
-        "bold " + a.size + 'px "' + a.font + '","Microsoft YaHei",sans-serif';
-      ctx.strokeStyle = a.stroke;
-      ctx.lineWidth = a.line;
-      ctx.fillStyle = a.color;
-      const lines = a.text.split("\n");
-      a.bw = Math.min(
-        d.w * 0.96,
-        Math.max(...lines.map((s) => ctx.measureText(s).width)),
-      );
-      a.bh = lines.length * a.size * 1.2;
-      lines.forEach((text, i) => {
-        const y = (i - (lines.length - 1) / 2) * a.size * 1.2;
-        if (a.line > 0) ctx.strokeText(text, 0, y, d.w * 0.96);
-        ctx.fillText(text, 0, y, d.w * 0.96);
-      });
-    }
-    ctx.restore();
-  }
-}
-export async function output(
-  d: any,
-  idx: number,
-  type: string,
-  progress: (n: string) => void,
-) {
-  const c = document.createElement("canvas");
-  if (type !== "gif") {
-    render(c, d, d.frames[idx], null, type === "overlay", type === "jpg");
-    return await new Promise<Blob>((res, rej) =>
-      c.toBlob(
-        (b) => (b ? res(b) : rej(Error("画布导出失败"))),
-        type === "jpg" ? "image/jpeg" : "image/png",
-        0.95,
-      ),
-    );
-  }
-  const gif = GIFEncoder();
-  let frames = 0;
-  const write = (f: any, img: any, delay: number) => {
-    if (++frames > 900 || frames * d.w * d.h > 165000000)
-      throw Error("画面过大，请缩小画布或减少帧数");
-    render(c, d, f, img, false, true);
-    const data = c.getContext("2d")!.getImageData(0, 0, d.w, d.h).data;
-    const pal = quantize(data, 256, { format: "rgb565" });
-    gif.writeFrame(applyPalette(data, pal), d.w, d.h, {
-      palette: pal,
-      delay: Math.max(20, delay),
-      repeat: d.loop ? 0 : -1,
-    });
-    progress("正在合成 · 第 " + frames + " 帧");
-  };
-  for (const f of d.frames) {
-    if (f.animated) {
-      const img = await loadImg(f.id);
-      const b = originals.get(img)!;
-      const D = (window as any).ImageDecoder;
-      if (!D)
-        throw Error("此浏览器缺少动图解码器，请使用本机入口或 Windows 客户端");
-      const decoder = new D({
-        data: await b.arrayBuffer(),
-        type: b.type,
-        preferAnimation: true,
-      });
+
+  private async retrieve(id: string, start: number) {
+    for (let i = 0; ; i++) {
       try {
-        await decoder.tracks.ready;
-        const n = decoder.tracks.selectedTrack.frameCount;
-        for (let i = 0; i < n; i++) {
-          const { image } = await decoder.decode({ frameIndex: i });
-          try {
-            write(
-              f,
-              image,
-              (((image.duration || 100000) / 1000) * f.duration) / f.ms,
-            );
-          } finally {
-            image.close();
+        const img = await this.readImage(id);
+        if (this.generation !== start) throw new Unavailable("素材已切换，请重新选择图片");
+        if (this.images.size >= 80) this.images.delete(this.images.keys().next().value);
+        this.images.set(id, img);
+        return img;
+      } catch (err) {
+        if (err instanceof Unavailable || start !== this.generation) throw err;
+        if (i === 2) {
+          if (err instanceof TypeError || err instanceof DOMException) {
+            state.net = true;
+            throw Error("图片下载中断，请检查网络后重试");
           }
-          if (i % 3 === 0) await new Promise((r) => setTimeout(r, 0));
+          throw err;
         }
-      } catch (e) {
-        if (e instanceof DOMException || e instanceof TypeError)
-          throw Error("动图帧读取失败，请重新打开原图或换用其他动图");
-        throw e;
-      } finally {
-        decoder.close();
+        await new Promise(resolve => setTimeout(resolve, i ? 1200 : 400));
       }
-    } else write(f, undefined, f.duration);
+    }
   }
-  if (frames < 2) throw Error("请至少再添加一帧，或导入已有动图");
-  gif.finish();
-  return new Blob([gif.bytes()], { type: "image/gif" });
+
+  readonly loadImg = async (id: string) => {
+    if (this.images.has(id)) return this.images.get(id)!;
+    const existing = this.pending.get(id);
+    if (existing) return existing;
+    const task = this.retrieve(id, this.generation);
+    this.pending.set(id, task);
+    try { return await task; }
+    finally { if (this.pending.get(id) === task) this.pending.delete(id); }
+  };
+
+  // Keep the public gallery ID until the user requests generation in their session.
+  readonly generationFile = async (id: string) => {
+    if (id.startsWith("file-")) return id;
+    const img = await this.loadImg(id);
+    let blob = this.originals.get(img)!;
+    // A single-frame GIF is a static gallery item, but the generator requires PNG/JPEG/WebP.
+    if (blob.type === "image/gif") {
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      canvas.getContext("2d")!.drawImage(img, 0, 0);
+      blob = await new Promise<Blob>((resolve, reject) =>
+        canvas.toBlob((b) => b ? resolve(b) : reject(Error("图片转换失败")), "image/png"),
+      );
+    }
+    if (blob.size > state.motion.maxBytes) throw Error("图片超过 20 MiB，请缩小后重试");
+    return (await upload(blob)).id;
+  };
+
+  readonly referenceFiles = async (ids: string[], primary: string) => {
+    const views = ids.filter(id => id.startsWith("ui-"));
+    const imported = views.length ? await api("template-files", views) : {};
+    const files: string[] = [];
+    for (const id of ids) {
+      const file = id.startsWith("ui-") ? imported[id] : await this.generationFile(id);
+      if (!file) throw Error("模板已更新，请重新选择角色参考图。");
+      if (file === primary || files.includes(file))
+        throw Error("参考图与主图或其他参考图重复，请移除重复图片。");
+      files.push(file);
+    }
+    return files;
+  };
+
+  readonly clearImages = () => {
+    this.generation++;
+    this.pending.clear();
+    this.images.clear();
+  };
+
+  // Read-only first-frame preview for drafts saved by older clients.
+  readonly previewDraft = async (c: HTMLCanvasElement, d: any) => {
+    const f = d.frames[0];
+    const layers = d.layers || [];
+    const img = await this.loadImg(f.id);
+    const stickers = await Promise.all(layers.map(a => a.src ? this.loadImg(a.src) : null));
+    if (c.width !== d.w) c.width = d.w;
+    if (c.height !== d.h) c.height = d.h;
+    const ctx = c.getContext("2d", { willReadFrequently: true })!;
+    ctx.clearRect(0, 0, d.w, d.h);
+    const z = Math.min(d.w / f.w, d.h / f.h) * f.z;
+    ctx.drawImage(img, f.x * d.w - (f.w * z) / 2, f.y * d.h - (f.h * z) / 2, f.w * z, f.h * z);
+    for (const [i, a] of layers.entries()) {
+      ctx.save();
+      ctx.translate(a.x * d.w, a.y * d.h);
+      if (a.src) {
+        const sticker = stickers[i];
+        const height = (a.size * sticker.height) / sticker.width;
+        ctx.drawImage(sticker, -a.size / 2, -height / 2, a.size, height);
+      } else {
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.lineJoin = "round";
+        ctx.font =
+          "bold " + a.size + 'px "' + a.font + '","Microsoft YaHei",sans-serif';
+        ctx.strokeStyle = a.stroke;
+        ctx.lineWidth = a.line;
+        ctx.fillStyle = a.color;
+        const lines = a.text.split("\n");
+        lines.forEach((text, i) => {
+          const y = (i - (lines.length - 1) / 2) * a.size * 1.2;
+          if (a.line > 0) ctx.strokeText(text, 0, y, d.w * 0.96);
+          ctx.fillText(text, 0, y, d.w * 0.96);
+        });
+      }
+      ctx.restore();
+    }
+  };
 }
+
+export const {
+  loadImg, generationFile, referenceFiles, clearImages, previewDraft
+} = new ImageCache();

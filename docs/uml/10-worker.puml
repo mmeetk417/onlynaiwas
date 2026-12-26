@@ -1,0 +1,87 @@
+@startuml
+skinparam dpi 300
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam titleFontSize 21
+skinparam titleFontColor #15364A
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam ArrowColor #36586D
+skinparam ArrowFontColor #213F53
+skinparam classBackgroundColor #F0F7FB
+skinparam classHeaderBackgroundColor #CDEAE7
+skinparam classBorderColor #36586D
+skinparam classAttributeIconSize 0
+skinparam classFontStyle bold
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageBorderColor #A2BBC9
+skinparam usecaseBackgroundColor #EFF8F7
+skinparam usecaseBorderColor #34766E
+skinparam actorBorderColor #26475B
+skinparam rectangleBorderColor #839FAE
+skinparam participantBackgroundColor #DDF3EE
+skinparam participantBorderColor #356269
+skinparam sequenceLifeLineBorderColor #5C798A
+skinparam sequenceGroupBackgroundColor #EAF3F7
+skinparam sequenceGroupBorderColor #7494A3
+skinparam sequenceMessageAlign center
+skinparam sequenceParticipantFontStyle bold
+skinparam defaultTextAlignment center
+hide footbox
+title Only奶娃s    /    顺序图 · 后台任务的提交、查询和结果取回
+
+autonumber
+
+participant "jobs : Jobs" as J
+participant "提交 : SubmitStep" as S
+participant "查询 : PollStep" as P
+participant "转码 : GifStep" as G
+participant "服务商 : JeekMind" as V
+participant "编码器 : Encode" as E
+participant "db : Session" as DB
+loop work() 持有工作锁，选择到期的可执行任务
+ J -> J : step(db, r)
+ alt 等待上传，且模型兼容
+  J -> S : execute()
+  S -> DB : commit() 保存上传中
+  S -> V : submit(r.id, payload)
+  alt 取得远程编号
+   V --> S : remote
+   S -> DB : commit() 保存已受理与 remote
+  else 明确拒绝
+   S -> DB : commit() 保存失败
+  else 提交结果不确定
+   S -> DB : commit() 保存提交状态未知
+  end
+ else 上次停在上传中
+  J -> DB : commit() 保存提交状态未知，不重发
+ else 已有远程编号，尚无本地 MP4，查询未超时
+  J -> P : execute()
+  P -> V : query(remote)
+  alt 结果就绪
+   P -> DB : commit() 保存取回视频
+   P -> V : take(video_url, db, owner)
+   V --> P : 已入库的 MP4
+   alt 图片动起来
+    P -> DB : commit() 保存 MP4 并转为正在转码
+   else 视频换人或动作跟拍
+    P -> DB : commit() 保存完成与结果
+   end
+  else 排队或生成中
+   P -> DB : commit() 设置下次查询时间
+  else 查询异常
+   P -> DB : commit() 延迟再查或转为待恢复
+  end
+ else 图片任务已有 MP4
+  J -> G : execute()
+  G -> E : run(db, owner, GIF 参数)
+  alt 转码成功
+   E --> G : GIF 文件记录
+   G -> DB : commit() 保存完成与 GIF
+  else 编码异常
+   G -> DB : rollback()
+   G -> DB : commit() 保存转码待重试
+  end
+ end
+end
+@enduml

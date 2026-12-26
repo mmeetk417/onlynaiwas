@@ -1,0 +1,77 @@
+@startuml
+skinparam dpi 300
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam titleFontSize 21
+skinparam titleFontColor #15364A
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam ArrowColor #36586D
+skinparam ArrowFontColor #213F53
+skinparam classBackgroundColor #F0F7FB
+skinparam classHeaderBackgroundColor #CDEAE7
+skinparam classBorderColor #36586D
+skinparam classAttributeIconSize 0
+skinparam classFontStyle bold
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageBorderColor #A2BBC9
+skinparam usecaseBackgroundColor #EFF8F7
+skinparam usecaseBorderColor #34766E
+skinparam actorBorderColor #26475B
+skinparam rectangleBorderColor #839FAE
+skinparam participantBackgroundColor #DDF3EE
+skinparam participantBorderColor #356269
+skinparam sequenceLifeLineBorderColor #5C798A
+skinparam sequenceGroupBackgroundColor #EAF3F7
+skinparam sequenceGroupBorderColor #7494A3
+skinparam sequenceMessageAlign center
+skinparam sequenceParticipantFontStyle bold
+skinparam defaultTextAlignment center
+hide footbox
+title Only奶娃s    /    顺序图 · 咨询与用户触发的页面跳转
+
+autonumber
+actor "使用者" as U
+participant "对话框 : GuideController" as G
+participant "客户端 : StudioClient" as C
+participant "app.main" as API
+participant "guide_service : GuideService" as S
+participant "client : PromptClient" as P
+participant "页面 : AppController" as A
+U -> G : 提问并发送
+G -> G : send()
+G -> C : api("guide", 请求)
+C -> API : POST /api/guide
+API -> S : reply(db, owner, d)
+alt 未请求 AI
+  S -> S : help_entry(d)
+  S --> API : 本地答案与操作建议
+else 请求 AI 且授权、配置和频率校验通过
+  S -> P : complete(body, limit=3000)
+  alt 完整回答
+    P --> S : 模型文本
+    S -> S : parse(raw, d)
+    S --> API : 答案与校验后的操作建议
+  else 请求失败或解析异常
+    S --> API : HTTPException(400)
+  end
+end
+alt 请求成功
+  API --> C : 回答与操作建议
+  C --> G : 筛选允许的页面入口
+  G --> U : 展示回答
+  opt 用户选择搜索建议
+    U -> G : 点击搜索
+    G -> A : guideAction(action)
+    A -> A : go("home")
+    A -> A : reset(value)
+    A -> C : api("browse?" + 参数)
+    C -> API : GET /api/browse
+    API --> C : 检索结果
+    C --> A : 更新图库
+  end
+else 请求失败
+  API --> C : HTTP 错误
+  C --> G : 错误提示，不自动重发
+end
+@enduml

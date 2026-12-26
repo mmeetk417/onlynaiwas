@@ -8,7 +8,10 @@ if($Worker){
  Start-Sleep -Milliseconds 500
  while(Test-Path $pidFile){
     if([int](Get-Content $pidFile -Raw) -ne $PID){break}
-    & ssh.exe -N -T -o StrictHostKeyChecking=yes -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o ConnectTimeout=8 -L $forward mobman@100.124.27.124
+    foreach($target in @('mobman@192.168.20.64','mobman@100.124.27.124')){
+        if(!(Test-Path $pidFile) -or [int](Get-Content $pidFile -Raw) -ne $PID){break}
+        & ssh.exe -N -T -o StrictHostKeyChecking=yes -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o ConnectTimeout=5 -L $forward $target
+    }
     Start-Sleep -Seconds 8
  }
  return

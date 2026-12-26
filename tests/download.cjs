@@ -10,7 +10,7 @@ const { chromium } = require("playwright"),
     const dl = p.waitForEvent("download", { timeout: 30000 });
     await p.locator("a.client").click();
     const file = await dl;
-    assert.strictEqual(file.suggestedFilename(), "OnlyNaiwas-1.0.0-x64.exe");
+    assert.strictEqual(file.suggestedFilename(), "OnlyNaiwas-1.1.0-x64.exe");
     const out = "tests/out/" + file.suggestedFilename();
     await file.saveAs(out);
     const hash = (x) =>

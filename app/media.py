@@ -9,91 +9,103 @@ FF = imageio_ffmpeg.get_ffmpeg_exe()
 POOL = threading.BoundedSemaphore(1)
 
 
-def inspect_video(path):
-    with av.open(
-        str(path), options={"protocol_whitelist": "file", "probesize": "5000000"}
-    ) as v:
-        check(
-            "mp4" in v.format.name or "webm" in v.format.name, "仅支持 MP4、MOV 或 WebM"
-        )
-        stream = v.streams.video[0]
-        stream.thread_count = 1
-        check(
-            stream.width * stream.height <= 8294400
-            and min(stream.width, stream.height) >= 32,
-            "视频尺寸超限",
-        )
-        fps = float(stream.average_rate or 0)
-        seconds = float(
-            stream.duration * stream.time_base
-            if stream.duration
-            else (v.duration or 0) / av.time_base
-        )
-        check(0.05 <= seconds <= 610 and 0 < fps <= 120, "视频时长或帧率超限")
-        frame = next(v.decode(stream))
-        w, h = stream.width, stream.height
-        if getattr(frame, "rotation", 0) % 180:
-            w, h = h, w
-        return dict(
-            width=w,
-            height=h,
-            format="webm" if "webm" in v.format.name else "mp4",
-            fps=round(fps, 3),
-            ms=round(seconds * 1000),
-            orientation="横屏" if w > h else "竖屏" if h > w else "方形",
-        )
+class MediaStore:
+    def __init__(self, directory=PRIVATE, budget=quota):
+        self.directory = directory
+        self.budget = budget
 
-
-def put(db, user, path, video=False, origin="upload"):
-    size = path.stat().st_size
-    check(0 < size <= (104857600 if video else 33554432), "文件过大或为空")
-    digest = hashlib.sha256()
-    with path.open("rb") as f:
-        for block in iter(lambda: f.read(262144), b""):
-            digest.update(block)
-    sig = digest.hexdigest()
-    key = "file-" + hid(user + sig)
-    old = db.get(Row, key)
-    if old:
-        old.update()
-        return old
-    try:
-        with path.open("rb") as f:
-            head = f.read(32)
-        if video:
+    def inspect_video(self, path):
+        with av.open(
+            str(path), options={"protocol_whitelist": "file", "probesize": "5000000"}
+        ) as v:
             check(
-                head[4:8] == b"ftyp" or head[:4] == b"\x1aE\xdf\xa3", "无法识别视频容器"
+                "mp4" in v.format.name or "webm" in v.format.name, "仅支持 MP4、MOV 或 WebM"
             )
-        info = inspect_video(path) if video else probe(path)
-    except (Exception,) as e:
-        if isinstance(e, HTTPException):
-            raise
-        raise HTTPException(422, "文件损坏、非支持格式或像素/帧数超限")
-    path.replace(PRIVATE / key)
-    return add(
-        db, "file", user, {**info, "sha": sig, "bytes": size, "origin": origin}, key
-    )
+            stream = v.streams.video[0]
+            stream.thread_count = 1
+            check(
+                stream.width * stream.height <= 8294400
+                and min(stream.width, stream.height) >= 32,
+                "视频尺寸超限",
+            )
+            fps = float(stream.average_rate or 0)
+            seconds = float(
+                stream.duration * stream.time_base
+                if stream.duration
+                else (v.duration or 0) / av.time_base
+            )
+            check(0.05 <= seconds <= 610 and 0 < fps <= 120, "视频时长或帧率超限")
+            frame = next(v.decode(stream))
+            w, h = stream.width, stream.height
+            if getattr(frame, "rotation", 0) % 180:
+                w, h = h, w
+            return dict(
+                width=w,
+                height=h,
+                format="webm" if "webm" in v.format.name else "mp4",
+                fps=round(fps, 3),
+                ms=round(seconds * 1000),
+                orientation="横屏" if w > h else "竖屏" if h > w else "方形",
+            )
 
-
-def put_bytes(db, user, raw, origin):
-    with quota.reserve(40000000):
-        p = TMP / ident()
+    def put(self, db, user, path, video=False, origin="upload"):
+        size = path.stat().st_size
+        check(0 < size <= (104857600 if video else 33554432), "文件过大或为空")
+        digest = hashlib.sha256()
+        with path.open("rb") as f:
+            for block in iter(lambda: f.read(262144), b""):
+                digest.update(block)
+        sig = digest.hexdigest()
+        key = "file-" + hid(user + sig)
+        old = db.get(Row, key)
+        if old:
+            old.update()
+            return old
         try:
-            quota.stream(p, [raw], 33554432)
-            return put(db, user, p, False, origin)
-        finally:
-            p.unlink(missing_ok=True)
+            with path.open("rb") as f:
+                head = f.read(32)
+            if video:
+                check(
+                    head[4:8] == b"ftyp" or head[:4] == b"\x1aE\xdf\xa3", "无法识别视频容器"
+                )
+            info = self.inspect_video(path) if video else probe(path)
+        except (Exception,) as e:
+            if isinstance(e, HTTPException):
+                raise
+            raise HTTPException(422, "文件损坏、非支持格式或像素/帧数超限")
+        path.replace(self.directory / key)
+        return add(
+            db, "file", user, {**info, "sha": sig, "bytes": size, "origin": origin}, key
+        )
+
+    def put_bytes(self, db, user, raw, origin):
+        with self.budget.reserve(40000000):
+            p = TMP / ident()
+            try:
+                self.budget.stream(p, [raw], 33554432)
+                return self.put(db, user, p, False, origin)
+            finally:
+                p.unlink(missing_ok=True)
+
+    def locate(self, db, user, id):
+        row = own(db, id, user, "file")
+        check((self.directory / id).exists(), "文件已过期", 404)
+        return row.data
 
 
-def locate(db, user, id):
-    row = own(db, id, user, "file")
-    check((PRIVATE / id).exists(), "文件已过期", 404)
-    return row.data
+media_store = MediaStore()
+inspect_video = media_store.inspect_video
+put = media_store.put
+put_bytes = media_store.put_bytes
+locate = media_store.locate
 
 
 class Encode:
+    def __init__(self, store=media_store):
+        self.store = store
+
     def validate(self, db, user, d):
-        inf = locate(db, user, d["video"])
+        inf = self.store.locate(db, user, d["video"])
         check(inf.get("fps"), "请上传视频")
         duration = d["end"] - d["start"]
         check(
@@ -147,17 +159,17 @@ class Encode:
             "-t",
             str(duration),
             "-i",
-            str(PRIVATE / d["video"]),
+            str(self.store.directory / d["video"]),
         ]
         prefix = "[0:v]"
         if overlay:
-            ov = locate(db, user, overlay)
+            ov = self.store.locate(db, user, overlay)
             check(
                 ov["format"] == "png"
                 and (ov["width"], ov["height"]) == (inf["width"], inf["height"]),
                 "叠加层尺寸不符",
             )
-            cmd += ["-i", str(PRIVATE / overlay)]
+            cmd += ["-i", str(self.store.directory / overlay)]
             prefix = "[0:v][1:v]overlay=0:0,"
         if gif:
             filters = (
@@ -209,7 +221,7 @@ class Encode:
                     timeout=min(960, 45 + duration * 5),
                 )
                 check(path.stat().st_size < limit - 4096, "输出太大，请缩短片段")
-                r = put(db, user, path, not gif, "encode")
+                r = self.store.put(db, user, path, not gif, "encode")
                 check(
                     r.data["ms"] >= duration * 1000 - 180
                     and (not gif or r.data["frames"] > 1),

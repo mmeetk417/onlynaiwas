@@ -1,0 +1,72 @@
+@startuml
+skinparam dpi 389
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam titleFontSize 21
+skinparam titleFontColor #15364A
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam ArrowColor #36586D
+skinparam ArrowFontColor #213F53
+skinparam classBackgroundColor #F0F7FB
+skinparam classHeaderBackgroundColor #CDEAE7
+skinparam classBorderColor #36586D
+skinparam classAttributeIconSize 0
+skinparam classFontStyle bold
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageBorderColor #A2BBC9
+skinparam usecaseBackgroundColor #EFF8F7
+skinparam usecaseBorderColor #34766E
+skinparam actorBorderColor #26475B
+skinparam rectangleBorderColor #839FAE
+skinparam participantBackgroundColor #DDF3EE
+skinparam participantBorderColor #356269
+skinparam sequenceLifeLineBorderColor #5C798A
+skinparam sequenceGroupBackgroundColor #EAF3F7
+skinparam sequenceGroupBorderColor #7494A3
+skinparam sequenceMessageAlign center
+skinparam sequenceParticipantFontStyle bold
+skinparam defaultTextAlignment center
+hide footbox
+title Only奶娃s    /    类图 · 备份、审计和发布
+
+hide circle
+hide empty members
+skinparam ranksep 60
+' app/backup.py#L12
+class DeploymentBackup {
+  +run()
+  -_archive(inputs, sqlsize)
+  -_dump(sql, sqlsize)
+}
+' app/audit.py#L8
+class ArchiveAudit {
+  +report()
+}
+' app/publish.py#L10
+class InstallerPublisher {
+  +publish(stream, expected)
+}
+' app/quota.py#L53
+class Quota {
+  +reserve(n, asset)
+  {static} +stream(path, chunks, limit, append)
+}
+' app/agent.py#L100
+class Catalog {
+  +reload()
+  +filters()
+}
+' app/sync.py#L58
+class Exclusions {
+  +blocks(row)
+}
+DeploymentBackup --> "1" Quota : budget
+InstallerPublisher --> "1" Quota : budget
+ArchiveAudit --> "1" Catalog : catalog
+ArchiveAudit ..> Exclusions
+Catalog ..> Exclusions
+' app/quota.py#L14
+class Full
+Quota ..> Full : 抛出
+@enduml

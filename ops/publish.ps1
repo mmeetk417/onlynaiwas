@@ -1,6 +1,7 @@
+param([switch]$Lan)
 $ErrorActionPreference='Stop'
-$target='mobman@100.124.27.124'
-$file='OnlyNaiwas-1.0.0-x64.exe'
+$target=if($Lan){'mobman@192.168.20.64'}else{'mobman@100.124.27.124'}
+$file='OnlyNaiwas-1.1.0-x64.exe'
 $path=Join-Path (Join-Path $PSScriptRoot '..\release') $file
 $hash=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
 $send="cd ~/apps/onlynaiwas && umask 077 && runtime/bin/python -m app.publish $hash"

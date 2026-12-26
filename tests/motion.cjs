@@ -1,7 +1,6 @@
 const { chromium, _electron } = require("playwright");
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const fs = require("node:fs");
 const client = process.argv[2];
 async function test() {
   const app = client
@@ -20,12 +19,15 @@ async function test() {
   const errors = [];
   let upstream = 0;
   p.on("pageerror", (e) => errors.push(e.message));
-  p.on("dialog", (d) => d.accept());
+  p.on("dialog", (d) => {
+    errors.push("Unexpected dialog: " + d.message());
+    return d.dismiss();
+  });
   p.setDefaultTimeout(10000);
   const click = (v) => p.getByText(v, { exact: true }).first().click();
   try {
     // Shared production server. For this run block all possible paid operations in the browser too.
-    await p.route("**/api/confirm/**", (r) => {
+    await p.route("**/api/{confirm,polish}/**", (r) => {
       upstream++;
       return r.abort();
     });
@@ -37,11 +39,35 @@ async function test() {
     await p.locator(".tile img").first().waitFor();
     await click("静态图");
     await p.waitForTimeout(600);
+    const picker = p.locator(".tool-picker");
+    const src = await p.locator(".tile .pic img").first().getAttribute("src");
+    const original = src.replace("/thumb/", "/original/");
+    await p.locator(".tile .pic").first().click();
+    await p.locator(".meta .primary").click();
+    await picker.waitFor();
+    assert.equal(await picker.locator(".tool-choice").count(), 3);
+    assert.equal(await picker.locator("img").getAttribute("src"), src);
+    await p.keyboard.press("Escape");
+    await p.locator(".detail .cross").click();
+    for (const mode of ["视频换人", "动作跟拍"]) {
+      await p.locator(".tile .make").first().click();
+      await picker.getByRole("button", {name: mode}).click();
+      await p.locator(".role-pick img").waitFor();
+      assert.equal(await p.locator(".role-pick img").getAttribute("src"), original);
+      assert.equal(await p.locator(".tabs .active").first().innerText(), mode);
+      assert.equal(await p.locator(".editor:visible").count(), 0);
+      await click("奶娃表情包");
+    }
     await p.locator(".tile .make").first().click();
-    await p.locator(".stage .controls small").first().waitFor();
-    await click("制作 GIF");
+    await picker.getByRole("button", { name: "图片动起来" }).click();
     await p.locator(".motion-screen img").waitFor();
+    assert.equal(await p.locator(".motion-screen img").getAttribute("src"), original);
+    assert.equal(await p.locator(".editor:visible").count(), 0);
+    assert.equal(await p.locator(".editor,.manual,.effects").count(), 0);
+    assert.doesNotMatch(await p.locator(".workshop").textContent(), /加字|拼接|逐帧编辑|本地特效/);
     await p.locator(".motion-strip img").first().waitFor();
+    await p.locator(".motion-strip button").first().click();
+    await p.locator(".motion-strip button.selected").first().waitFor();
     const batch = await p
       .locator(".motion-strip img")
       .first()
@@ -60,7 +86,8 @@ async function test() {
     await p.locator(".signin .cross").first().click();
     assert.equal(await prompt.inputValue(), "握拳，抬头目视前方");
     await click("8 秒");
-    assert.match(await p.locator(".generate").textContent(), /8 积分/);
+    assert.equal(await p.locator(".times .selected").innerText(), "8 秒");
+    assert.doesNotMatch(await p.locator(".motion").innerText(), /¥|费用|积分|额度|算力|技灵|MiniMax|agdr|Astra/i);
     await click("5 秒");
     await p.waitForTimeout(500);
     await p.screenshot({
@@ -86,73 +113,33 @@ async function test() {
       }
       await p.setViewportSize({ width: 1366, height: 920 });
     }
-    // Browser-drawn test card for the free path, no third-party picture is sent to a provider.
-    const fixture = await p.evaluate(() => {
-      const c = document.createElement("canvas");
-      c.width = 360;
-      c.height = 270;
-      const g = c.getContext("2d");
-      g.fillStyle = "#263661";
-      g.fillRect(0, 0, c.width, c.height);
-      g.fillStyle = "#fdde67";
-      g.beginPath();
-      g.arc(200, 124, 78, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = "#263661";
-      g.beginPath();
-      g.arc(232, 96, 66, 0, Math.PI * 2);
-      g.fill();
-      return c.toDataURL().split(",")[1];
-    });
-    await p
-      .locator(".motion input[type=file]")
-      .setInputFiles({
-        name: "moon.png",
-        mimeType: "image/png",
-        buffer: Buffer.from(fixture, "base64"),
-      });
-    await p.getByText("moon.png", { exact: true }).waitFor();
-    await prompt.fill("让画面飘雪");
-    await click("免费生成 GIF");
-    await p.getByText("下载 GIF", { exact: true }).waitFor();
-    const out = path.resolve(
-      "tests/out/motion-" + (app ? "desktop" : "edge") + ".gif",
-    );
-    if (app) {
-      await app.evaluate(({ dialog }, target) => {
-        dialog.showSaveDialog = async () => ({
-          canceled: false,
-          filePath: target,
-        });
-      }, out);
-      await click("下载 GIF");
-      await p.getByText("已保存", { exact: true }).waitFor();
-    } else {
-      const dl = p.waitForEvent("download");
-      await click("下载 GIF");
-      await (await dl).saveAs(out);
-    }
-    assert.equal(fs.readFileSync(out).subarray(0, 3).toString(), "GIF");
-    await click("加字 / 贴纸");
-    await p.locator(".frames button").first().waitFor();
-    await click("加字");
-    await p.getByPlaceholder("输入文字").fill("今晚有雪");
-    await click("预览");
-    await p.locator(".pop img.full").waitFor();
-    await p.locator(".pop .cross").first().click();
-    await click("替换视频人物");
+    await prompt.fill("飘雪");
+    assert(await p.locator(".motion .times").isVisible());
+    assert(await p.locator(".motion .references").isVisible());
+    await click("视频换人");
     assert.equal(
-      await p.locator(".videoGrid aside select").first().inputValue(),
-      "lite",
+      await p.getByLabel("输出方式").inputValue(),
+      "replace",
     );
     assert.equal(await p.locator("option[value=h3]").count(), 0);
-    await click("编辑图片");
-    await p.locator(".editor").waitFor();
+    await click("动作跟拍");
+    assert.equal(await p.getByLabel("输出方式").inputValue(), "transfer");
+    if (!app) {
+      await p.setViewportSize({ width: 360, height: 800 });
+      assert.equal(
+        await p.evaluate(() => document.documentElement.scrollWidth),
+        360,
+      );
+      await p.setViewportSize({ width: 1366, height: 920 });
+    }
+    await click("图片动起来");
+    await p.locator(".motion .generate").waitFor();
     if (!app) {
       for (const [hash, selector] of [
         ["gif", ".motion .generate"],
         ["replace", ".videoGrid aside"],
-        ["edit", ".editor .stage"],
+        ["transfer", ".videoGrid .direction"],
+        ["edit", ".motion .generate"],
       ]) {
         await p.goto("http://127.0.0.1:18080/#" + hash);
         await p.reload();
@@ -163,8 +150,7 @@ async function test() {
     assert.deepEqual(errors, []);
     console.log(
       app ? "installed" : "Edge",
-      "canvas, prompt/login, local GIF, editor roundtrip, video OK",
-      fs.statSync(out).size,
+      "three tools, prompt/login, legacy route and video OK",
     );
   } catch (e) {
     console.log(

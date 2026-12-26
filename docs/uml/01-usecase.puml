@@ -1,0 +1,61 @@
+@startuml
+skinparam dpi 332
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam titleFontSize 21
+skinparam titleFontColor #15364A
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam ArrowColor #36586D
+skinparam ArrowFontColor #213F53
+skinparam classBackgroundColor #F0F7FB
+skinparam classHeaderBackgroundColor #CDEAE7
+skinparam classBorderColor #36586D
+skinparam classAttributeIconSize 0
+skinparam classFontStyle bold
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageBorderColor #A2BBC9
+skinparam usecaseBackgroundColor #EFF8F7
+skinparam usecaseBorderColor #34766E
+skinparam actorBorderColor #26475B
+skinparam rectangleBorderColor #839FAE
+skinparam participantBackgroundColor #DDF3EE
+skinparam participantBorderColor #356269
+skinparam sequenceLifeLineBorderColor #5C798A
+skinparam sequenceGroupBackgroundColor #EAF3F7
+skinparam sequenceGroupBorderColor #7494A3
+skinparam sequenceMessageAlign center
+skinparam sequenceParticipantFontStyle bold
+skinparam defaultTextAlignment center
+hide footbox
+title Only奶娃s    /    用例图 · 图库与个人空间
+
+left to right direction
+actor "使用者" as Visitor
+actor "已登录用户" as Member
+actor "获授权用户" as Granted
+Member --|> Visitor
+Granted --|> Member
+rectangle "Only奶娃s" {
+  usecase "检索与筛选表情" as Search
+  usecase "预览或下载原图" as View
+  usecase "注册与登录" as Login
+  usecase "咨询站内使用方法" as Help
+  usecase "管理个人资料与密码" as Profile
+  usecase "收藏或取消收藏" as Favorite
+  usecase "管理作品及预览旧草稿" as Work
+  usecase "查看创作历史" as History
+  usecase "使用 AI 对话" as Chat
+}
+actor "外部对话服务" as External
+Visitor -- Search
+Visitor -- View
+Visitor -- Login
+Visitor -- Help
+Member -- Profile
+Member -- Favorite
+Member -- Work
+Member -- History
+Granted -- Chat
+Chat -- External
+@enduml

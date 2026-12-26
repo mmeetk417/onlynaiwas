@@ -36,34 +36,19 @@ async function login(p) {
     await p.getByText("收藏", { exact: true }).click();
     await p.locator('.profile .card img[src*="' + record.fav + '"]').waitFor();
     await p.getByText("作品", { exact: true }).click();
-    await p
-      .locator(".profile .card")
-      .filter({ has: p.getByText(/PNG ·/) })
-      .first()
-      .getByText("继续编辑")
-      .click();
-    const ta = p.locator('.props textarea[placeholder="输入文字"]');
-    await p.locator(".layers button").first().click();
-    const next = "桌面端 " + Date.now().toString().slice(-4);
-    await ta.fill(next);
-    await p.getByText("保存成品", { exact: true }).click();
-    await p.getByText("成品和可编辑图层已保存").waitFor();
-    await p.waitForTimeout(650);
-    await p.getByText("复制", { exact: true }).click();
-    await p.getByText("已复制", { exact: true }).waitFor();
-    await p.waitForTimeout(3600);
-    await p.screenshot({ path: "tests/out/installed.png" });
-    await web.reload();
     await web.locator(".avatar").click();
-    await web.getByText("继续编辑", { exact: true }).first().click();
-    await web.locator(".layers button").first().click();
-    assert.equal(
-      await web.locator('.props textarea[placeholder="输入文字"]').inputValue(),
-      next,
-    );
-    console.log(
-      "installed: shared login, favorites, editable layers, save, clipboard, web refresh passed",
-    );
+    for (const view of [p, web]) {
+      const card = view.locator('.profile .card').filter({
+        has:view.locator('img[src*="'+record.file+'"]')
+      });
+      await card.getByText("预览", {exact:true}).click();
+      const img=view.locator(".work-preview img");
+      await img.evaluate(i=>i.decode());
+      assert.equal(await img.getAttribute("src"), "/api/file/"+record.file);
+      assert.equal(await view.getByText("继续编辑").count(),0);
+    }
+    await p.screenshot({ path: "tests/out/installed.png" });
+    console.log("installed: shared login, favorites and read-only work preview passed");
   } finally {
     await app.close();
     await b.close();

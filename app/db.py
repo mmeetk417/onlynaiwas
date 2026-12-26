@@ -84,32 +84,90 @@ def ident(prefix=""):
     return prefix + secrets.token_hex(16)
 
 
-def add(db, kind, owner, data, key=None):
-    r = Row(kind=kind, id=key or ident(kind + "-"), owner=owner, ts=now(), data=data)
-    db.add(r)
-    return r
-
-
 def check(ok, msg="参数不正确", code=400):
     if not ok:
         raise HTTPException(code, msg)
 
 
+class Records:
+    """Repository scoped to one transaction. Commit decisions belong to the caller."""
+
+    def __init__(self, db):
+        self.db = db
+
+    def add(self, kind, owner, data, key=None):
+        r = Row(kind=kind, id=key or ident(kind + "-"), owner=owner, ts=now(), data=data)
+        self.db.add(r)
+        return r
+
+    def own(self, key, user, kind=None):
+        r = self.db.get(Row, key)
+        check(
+            r and r.owner == user and (not kind or r.kind == kind),
+            "内容不存在或无权访问",
+            404,
+        )
+        return r
+
+    def items(self, kind, user=None):
+        q = select(Row).where(Row.kind == kind).order_by(Row.ts.desc())
+        if user:
+            q = q.where(Row.owner == user)
+        return list(self.db.scalars(q))
+
+    def account(self, user):
+        r = self.db.get(Row, user)
+        check(r and r.kind == "user", "请先登录", 401)
+        return r
+
+    def rate(self, scope, limit, seconds):
+        key = "rate-" + hid(scope)
+        row = self.db.get(Row, key, with_for_update=True) or self.add("limit", "system", {}, key)
+        times = [i for i in row.data.get("times", []) if i > now() - seconds]
+        check(len(times) < limit, "操作太频繁，请稍后再试", 429)
+        row.update(times=times + [now()])
+
+    def spend(self, user, units):
+        gate = self.db.get(Row, "schema", with_for_update=True)
+        self.require_ai(user)
+        day = time.strftime("%Y%m%d", time.gmtime(now() + 28800))
+        key = "spent-" + day + "system"
+        r = self.db.get(Row, key) or self.add("spent", "system", {}, key)
+        total = r.data.get("total", 0) + units
+        check(total <= gate.data["globalLimit"], "全站今日生成已达上限，请明天再试或联系管理员", 429)
+        r.update(total=total)
+
+    def require_ai(self, user):
+        check(ai_enabled(self.account(user)), "当前账号尚未开通 AI，请联系机主授权", 403)
+
+
+# Preserve existing command line and application imports.
+def add(db, kind, owner, data, key=None):
+    return Records(db).add(kind, owner, data, key)
+
+
 def own(db, key, user, kind=None):
-    r = db.get(Row, key)
-    check(
-        r and r.owner == user and (not kind or r.kind == kind),
-        "内容不存在或无权访问",
-        404,
-    )
-    return r
+    return Records(db).own(key, user, kind)
 
 
 def items(db, kind, user=None):
-    q = select(Row).where(Row.kind == kind).order_by(Row.ts.desc())
-    if user:
-        q = q.where(Row.owner == user)
-    return list(db.scalars(q))
+    return Records(db).items(kind, user)
+
+
+def account(db, user):
+    return Records(db).account(user)
+
+
+def rate(db, scope, limit, seconds):
+    return Records(db).rate(scope, limit, seconds)
+
+
+def spend(db, user, units):
+    return Records(db).spend(user, units)
+
+
+def require_ai(db, user):
+    return Records(db).require_ai(user)
 
 
 def migrate():
@@ -126,33 +184,9 @@ def migrate():
         db.commit()
 
 
-def account(db, user):
-    r = db.get(Row, user)
-    check(r and r.kind == "user", "请先登录", 401)
-    return r
-
-
-def rate(db, scope, limit, seconds):
-    key = "rate-" + hid(scope)
-    row = db.get(Row, key, with_for_update=True) or add(db, "limit", "system", {}, key)
-    times = [i for i in row.data.get("times", []) if i > now() - seconds]
-    check(len(times) < limit, "操作太频繁，请稍后再试", 429)
-    row.update(times=times + [now()])
-
-
-def spend(db, user, units, scope="viggle"):
-    gate = db.get(Row, "schema", with_for_update=True)
-    u = account(db, user)
-    daily = u.data.get("daily", 0)
-    check(daily > 0, "此账户尚未获得共享额度，请联系服务器所有者", 403)
-    rate(db, "paid" + user, 4, 60)
-    day = time.strftime("%Y%m%d", time.gmtime(now() + 28800))
-    for who, cap in [("system", gate.data["globalLimit"]), (user, daily)]:
-        key = "spent-" + day + who
-        r = db.get(Row, key) or add(db, "spent", who, {}, key)
-        total = r.data.get("total", 0) + units
-        check(total <= cap, "今日预留额度不足", 429)
-        r.update(total=total)
+def ai_enabled(row):
+    # Former positive daily allowances indicate access only, never a personal cap.
+    return row.data.get("aiEnabled", row.data.get("daily", 0) > 0)
 
 
 def clean():
@@ -193,9 +227,11 @@ if __name__ == "__main__":
     with Session(engine) as db:
         cmd = sys.argv[1]
         if cmd in ("allow", "revoke"):
+            if len(sys.argv) != 3:
+                sys.exit("Usage: python -m app.db allow|revoke LOGIN")
             r = account(db, "user-" + hid(sys.argv[2].strip().lower()))
-            r.update(daily=max(0, int(sys.argv[3])) if cmd == "allow" else 0)
-            print("daily", r.data["daily"])
+            r.update(aiEnabled=cmd == "allow")
+            print("access", cmd)
         elif cmd == "global":
             db.get(Row, "schema").update(globalLimit=max(0, int(sys.argv[2])))
         elif cmd == "clean":

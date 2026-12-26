@@ -3,11 +3,25 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 from .db import *
-from .sync import receipts, read, META, SITE
+from .sync import receipts, read, META
+
+
+# Reviewed against /zh/series/little-naiwa. Keep the archive receipts intact.
+LITTLE_NAIWA = {
+    f"dot-naiwa-{n:04d}" for n in (
+        7, 68, 71, 102, 113, 135, 142, 179, 180, 183, 184, 187, 189,
+        193, 194, 198, 200, 203, 205, 208, 209, 210, 212, 214, 218,
+        219, 221, 222, 226, 228, 229, 230, 233, 235, 239, 241, 245,
+    )
+}
+HIDDEN = {
+    "dot-naiwa-1815",  # group picture with the retired character
+    "dot-naiwa-0067", "dot-naiwa-1164",  # watermarked
+}
 
 
 def norm(s):
-    return re.sub(r"\s+", "", s.lower().replace("奶娃", "奶蛙").replace("奶史", "奶屎"))
+    return re.sub(r"\s+", "", s.lower().replace("奶娃", "奶蛙"))
 
 
 class Intent:
@@ -116,9 +130,11 @@ class Catalog:
                 if not x or x.get("disabled") or policy.blocks(x):
                     continue
                 key = x["stableID"]
+                if key in HIDDEN:
+                    continue
                 slug = x.get("slug", key)
                 title = x["title"]["zh"]
-                role = x["series"]["label"]["zh"]
+                role = "小奶蛙" if key in LITTLE_NAIWA else x["series"]["label"]["zh"]
                 mood = x.get("mood", {}).get("zh", "")
                 tags = x.get("tags", {}).get("zh", [])
                 desc = x.get("description", {}).get("zh", "")
@@ -139,6 +155,7 @@ class Catalog:
                     else "静态图"
                 )
                 index = norm(" ".join([title, role, mood, desc, *themes, *tags]))
+                creator = x.get("creator")
                 data[key] = dict(
                     id=key,
                     title=title,
@@ -154,11 +171,10 @@ class Catalog:
                     ms=x["ms"],
                     ui=x.get("ui", False),
                     unknown=x.get("rightsUnknown", True),
-                    src=(x.get("sourceURLs") or [""])[0]
-                    if x.get("ui")
-                    else SITE + "/zh/memes/" + slug
-                    if x.get("revision") != "local"
-                    else "",
+                    author=creator.get("name")
+                    if isinstance(creator, dict)
+                    else creator,
+                    license=(x.get("rights") or {}).get("license"),
                     extra=self.intent.parse(index)["moods"],
                     _key=x["sha256"],
                     _search=index,
@@ -188,6 +204,10 @@ class Catalog:
     ):
         intent = self.intent.parse(q)
         s = norm(q)
+        if role == "小奶娃":
+            role = "小奶蛙"
+        if not role and s in ("小奶蛙", "小奶蛙表情", "小奶蛙表情包"):
+            role, s = "小奶蛙", ""
         moods = intent["moods"]
 
         def score(x):
@@ -356,8 +376,14 @@ class Picture:
 
 
 class Assistant:
+    def __init__(self, library=catalog, captions=None, planner=None, painter=None):
+        self.library = library
+        self.captions = captions or Captions()
+        self.planner = planner or DeepSeek()
+        self.painter = painter or Picture()
+
     def create(self, db, user, q, base, count, method, fresh, nonce, put):
-        spec = catalog.intent.parse(q)
+        spec = self.library.intent.parse(q)
         method = "local" if spec["caption"] and base else method
         key = "cache-" + hid(
             json.dumps(
@@ -367,9 +393,9 @@ class Assistant:
                     base,
                     count,
                     method,
-                    DeepSeek.model,
-                    Picture.model,
-                    catalog.stamp,
+                    self.planner.model,
+                    self.painter.model,
+                    self.library.stamp,
                 ]
             )
         )
@@ -378,7 +404,7 @@ class Assistant:
             return {**old.data, "cached": True}
         mode = "本地规则"
         log = ["识别" + ("、".join(spec["moods"]) or "创作需求")]
-        candidates = catalog.find(q, creative=True)
+        candidates = self.library.find(q, creative=True)
         target = base or (candidates[0]["id"] if candidates else "")
         lines = []
         if method in ("deepseek", "image") and not (spec["only"] and method == "image"):
@@ -386,18 +412,18 @@ class Assistant:
             if configured(name):
                 check(re.fullmatch(r"[\w-]{16,80}", nonce), "请重新确认")
                 token = "call-" + hid(user + nonce)
-                check(not db.get(Row, token), "该请求已受理，请勿重复付费", 409)
+                check(not db.get(Row, token), "该请求已受理，请勿重复提交", 409)
                 spend(db, user, 1)
                 add(db, "call", user, {"model": method}, token)
                 db.commit()
                 try:
                     if method == "image":
-                        target = put(Picture().generate(q))
+                        target = put(self.painter.generate(q))
                         mode = "OpenAI 生图"
                     else:
-                        plan = DeepSeek().generate(q)
+                        plan = self.planner.generate(q)
                         if not base and plan.words:
-                            found = catalog.find(" ".join(plan.words), creative=True)
+                            found = self.library.find(" ".join(plan.words), creative=True)
                             if found:
                                 target = found[0]["id"]
                         lines = plan.lines
@@ -410,8 +436,8 @@ class Assistant:
             log.append("未启用外部生图，仅使用本地素材")
         if spec["only"]:
             target = base
-        item = catalog.rows.get(target, {})
-        lines = lines or Captions().candidates(spec, item.get("title", ""))
+        item = self.library.rows.get(target, {})
+        lines = lines or self.captions.candidates(spec, item.get("title", ""))
         if fresh and len(lines) > 1:
             lines = lines[1:] + lines[:1]
         if spec["caption"]:

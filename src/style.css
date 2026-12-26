@@ -132,8 +132,7 @@ summary {
   font-weight: 650;
 }
 small,
-.hint,
-footer {
+.hint {
   color: var(--muted);
   font-size: 13px;
 }
@@ -162,6 +161,12 @@ h3 {
   margin: auto;
   padding-inline: clamp(18px, 4.4vw, 74px);
 }
+/* Allow bottom-right controls to scroll clear of the pet. */
+main.wrap::after {
+  content: "";
+  display: block;
+  height: 92px;
+}
 header {
   background: var(--sun);
   border-bottom: 2px solid var(--ink);
@@ -178,8 +183,9 @@ header {
   line-height: 1;
 }
 .brand img {
-  width: 46px;
-  transform: rotate(-8deg);
+  width: 56px;
+  aspect-ratio: 1;
+  filter: drop-shadow(0 1px 1px #56301355);
 }
 nav {
   gap: 13px;
@@ -337,8 +343,7 @@ label.primary:hover {
   gap: 10px;
 }
 .strip button,
-.tabs button,
-.mobile button {
+.tabs button {
   border-radius: 50px;
   white-space: nowrap;
   padding: 8px 16px;
@@ -368,27 +373,22 @@ label.primary:hover {
 .tabs button.active {
   box-shadow: 1px 2px var(--ink);
 }
-.moods {
+.formats {
   padding: 18px 0;
   gap: 7px;
   margin-bottom: 6px;
   font-size: 14px;
 }
-.moods button,
+.formats button,
 .tag {
   padding: 5px 12px;
   border-radius: 9px;
 }
-.moods i {
-  height: 15px;
-  border-left: 1px solid #cdc6b4;
-  margin: 0 6px;
-}
-.moods .chosen {
+.formats .chosen {
   background: var(--ink);
   color: white;
 }
-.moods .chosen:hover {
+.formats .chosen:hover {
   color: var(--sun);
 }
 .selects {
@@ -441,8 +441,7 @@ label.primary:hover {
   min-height: 90px;
 }
 .pic b,
-.movies span,
-.picker b {
+.movies span {
   position: absolute;
   top: 10px;
   left: 10px;
@@ -467,8 +466,7 @@ label.primary:hover {
   gap: 9px;
   font-size: 14px;
 }
-.caption button:first-child,
-.layers .row button:first-child {
+.caption button:first-child {
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
@@ -500,10 +498,6 @@ label.primary:hover {
 }
 .center {
   margin: 18px auto;
-}
-footer {
-  text-align: center;
-  padding: 32px 0;
 }
 .veil {
   position: fixed;
@@ -537,6 +531,90 @@ footer {
   border: 1.5px solid var(--ink);
   z-index: 2;
 }
+.tool-picker {
+  position: fixed;
+  width: min(460px, calc(100% - 32px));
+  max-height: calc(100dvh - 40px);
+  padding: 0;
+  border: 2px solid var(--ink);
+  border-radius: 24px;
+  background: var(--cream);
+  color: var(--ink);
+  box-shadow: 5px 6px var(--ink);
+  overscroll-behavior: contain;
+}
+.tool-picker::backdrop {
+  background: #28231483;
+  backdrop-filter: blur(4px);
+}
+.tool-picker section {
+  display: grid;
+  gap: 12px;
+  padding: clamp(14px, 4vw, 24px);
+}
+.chosen-photo {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-right: 32px;
+  margin-bottom: 6px;
+}
+.chosen-photo img {
+  width: clamp(54px, 14vw, 76px);
+  aspect-ratio: 1;
+  border-radius: 15px;
+  background: white;
+  border: 1px solid var(--line);
+}
+.chosen-photo h2 {
+  font-size: clamp(16px, 4.6vw, 21px);
+}
+.chosen-photo small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tool-choice {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  text-align: left;
+  border: 1.5px solid var(--ink);
+  padding: 13px;
+  background: white;
+  border-radius: 16px;
+  gap: 12px;
+}
+.tool-choice:hover,
+.tool-choice:focus-visible {
+  color: var(--ink);
+  background: #fff6cb;
+  box-shadow: var(--shadow);
+  transform: translate(-1px, -1px);
+}
+.tool-choice strong {
+  font-size: 17px;
+}
+.tool-choice small {
+  font-weight: 400;
+}
+.choice-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: var(--sun);
+}
+.tool-choice:nth-of-type(3) .choice-icon {
+  background: #ffc7d0;
+}
+.tool-choice:nth-of-type(4) .choice-icon {
+  background: #c7eada;
+}
+.choice-icon svg {
+  width: 23px;
+  height: 23px;
+}
 .detail {
   display: grid;
   grid-template-columns: 1.15fr 1fr;
@@ -562,7 +640,6 @@ footer {
 .account,
 .empty,
 .props,
-.tools,
 .card,
 .videos,
 .job {
@@ -682,19 +759,26 @@ label.btn {
 .toolhead h1 {
   font-size: 24px;
 }
-.manual-header {
-  margin-bottom: 14px;
+.work-preview::backdrop {
+  background: #28231483;
+  backdrop-filter: blur(4px);
 }
-.mobile {
-  display: none;
+.work-preview section {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
 }
-.editor,
+.work-preview h2 {
+  padding-inline: 24px;
+  font-size: 18px;
+}
+.work-preview .full {
+  max-width: 100%;
+  object-fit: contain;
+}
 .videoGrid {
   display: grid;
-  grid-template-columns: minmax(210px, 22%) minmax(320px, 1fr) minmax(
-      262px,
-      25%
-    );
+  grid-template-columns: 1fr minmax(280px, 30%);
   gap: 16px;
   align-items: start;
 }
@@ -706,23 +790,18 @@ label.btn {
   padding: 17px;
   box-shadow: 0 3px #30241208;
 }
-.tools,
 .props,
-.stage,
 .videos {
   font-size: 14px;
 }
-.stickers,
-.picker {
+.stickers {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
   gap: 6px;
   overflow: auto;
   max-height: 154px;
 }
-.stickers button,
-.picker button,
-.frames button {
+.stickers button {
   border-radius: 10px;
   border: 1px solid var(--line);
   position: relative;
@@ -731,60 +810,10 @@ label.btn {
 .stickers button img {
   height: 44px;
 }
-.picker {
-  grid-template-columns: repeat(3, 1fr);
-  max-height: 36vh;
-}
-.picker img {
-  height: 70px;
-}
-.picker b {
-  top: 1px;
-  left: 1px;
-}
-.tools input,
 .controls input:not([type="checkbox"]),
 .props .row input:not([type="color"]) {
   flex: 1;
   width: 0;
-}
-.stage {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.board {
-  background-color: #f6f4ef;
-  background-image: radial-gradient(#d5d1c5 1px, transparent 1px);
-  background-size: 14px 14px;
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 14px;
-  min-height: 300px;
-  height: clamp(310px, 49vh, 700px);
-  padding: 15px;
-  overflow: hidden;
-}
-.board {
-  container-type: size;
-}
-.board canvas {
-  width: min(100cqw, calc(100cqh * var(--ratio)));
-  height: auto;
-  max-width: 100%;
-  max-height: 100%;
-  touch-action: none;
-  cursor: move;
-  box-shadow: 0 1px 16px #30241220;
-  background: white;
-}
-.board .empty {
-  position: absolute;
-  background: #fffcf3e0;
-  border-radius: 20px;
-  padding: 24px;
 }
 .controls {
   gap: 12px;
@@ -800,33 +829,9 @@ label.btn {
   min-width: 96px;
 }
 .short,
-.controls input.short,
-.crop input {
+.controls input.short {
   max-width: 86px;
   flex: 0 0 76px;
-}
-.frames {
-  display: flex;
-  overflow: auto;
-  gap: 6px;
-}
-.frames button {
-  min-width: 55px;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 12px;
-}
-.frames img {
-  height: 44px;
-}
-.layers {
-  display: flex;
-  flex-direction: column-reverse;
-  gap: 4px;
-}
-.layers .row {
-  border-radius: 10px;
-  padding: 6px;
 }
 .props .row select {
   flex: 1;
@@ -844,9 +849,6 @@ label.btn {
 .full {
   max-height: 72vh;
   margin: auto;
-}
-.videoGrid {
-  grid-template-columns: 1fr minmax(280px, 30%);
 }
 .movies {
   display: grid;
@@ -916,9 +918,6 @@ label.btn {
   .search {
     width: 50%;
   }
-  .editor {
-    gap: 10px;
-  }
   .box {
     padding: 12px;
   }
@@ -928,7 +927,7 @@ label.btn {
     font-size: 22px;
   }
   .brand img {
-    width: 38px;
+    width: 44px;
   }
   .actions {
     gap: 10px;
@@ -956,39 +955,14 @@ label.btn {
   .wall {
     columns: 3;
   }
-  .editor,
   .videoGrid {
     grid-template-columns: 100%;
-  }
-  .stage {
-    grid-row: 1;
-  }
-  .tools,
-  .editor .props {
-    display: none;
-  }
-  .editor .props.visible, .editor .tools.visible {
-    display: flex;
-  }
-  .mobile {
-    display: flex;
-    margin-bottom: 10px;
-  }
-  .mobile button {
-    flex: 1;
-    background: var(--sun);
-  }
-  .picker {
-    grid-template-columns: repeat(5, 1fr);
   }
   .videoGrid .props {
     display: flex;
   }
   .toolhead {
     gap: 10px;
-  }
-  .board {
-    height: 40vh;
   }
   .detail {
     gap: 15px;
@@ -1088,16 +1062,13 @@ label.btn {
   .strip button svg {
     width: 15px;
   }
-  .moods {
+  .formats {
     padding: 12px 0;
     gap: 4px;
     font-size: 12px;
   }
-  .moods button {
+  .formats button {
     padding: 4px 8px;
-  }
-  .moods i {
-    display: none;
   }
   .wall {
     columns: 2;
@@ -1154,16 +1125,8 @@ label.btn {
   .workshop {
     padding-block: 14px;
   }
-  .board {
-    min-height: 210px;
-    height: 35vh;
-    padding: 6px;
-  }
   .controls {
     gap: 6px;
-  }
-  .stage {
-    gap: 9px;
   }
   .big {
     height: 68px;
@@ -1174,7 +1137,7 @@ label.btn {
   .videos {
     gap: 10px;
   }
-  .moods small {
+  .formats small {
     font-size: 12px;
   }
 }
@@ -1212,9 +1175,6 @@ label.btn {
   }
   .search input::placeholder {
     font-size: 11px;
-  }
-  .tools input {
-    min-width: 70px;
   }
   .controls .btn {
     padding: 6px 8px;

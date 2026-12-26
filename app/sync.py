@@ -14,6 +14,17 @@ SITE = "https://naiwahub.com"
 receipts = DATA / "receipts"
 
 
+def retired_character(row):
+    series = row.get("series") or {}
+    key = row.get("stableID", "")
+    return (
+        key.startswith("ui-poo-")
+        or key == "dot-naiwa-0132"
+        or series.get("id") == "nai-shi"
+        or series.get("label", {}).get("zh") in ("奶屎", "奶史")
+    )
+
+
 def blocked_source(row):
     urls = [
         *(row.get("sourceURLs") or []),
@@ -59,7 +70,8 @@ class Exclusions:
 
     def blocks(self, row):
         return (
-            row.get("stableID") in self.ids
+            retired_character(row)
+            or row.get("stableID") in self.ids
             or row.get("sha256") in self.digests
             or blocked_source(row)
         )
@@ -120,49 +132,63 @@ def probe(file, thumb=None):
         )
 
 
-def accept(x, raw, rev):
-    if not re.fullmatch(r"[\w-]{1,120}", x["stableID"]):
-        raise ValueError("bad_id")
-    if len(raw) > 32_000_000:
-        raise ValueError("oversize")
-    if raw[:100].strip().lower().startswith(b"<"):
-        raise ValueError("html")
-    key = sha(raw)
-    if Exclusions().blocks({**x, "sha256": key}):
-        raise ValueError("excluded_source")
-    if x.get("sha256", key) != key or x.get("bytes", len(raw)) != len(raw):
-        raise ValueError("checksum")
-    pic = SRC / key
-    tmp = DATA / "thumb" / (key + ".tmp")
-    try:
-        inf = probe(io.BytesIO(raw), tmp)
-        if x.get("type") == "gif" and inf["frames"] == 1:
-            raise ValueError("single_frame")
-        if (
-            not pic.exists()
-            or pic.stat().st_size != len(raw)
-            or sha(pic.read_bytes()) != key
-        ):
-            partial = SRC / (key + ".part")
-            quota.stream(partial, [raw], len(raw))
-            partial.replace(pic)
-        tmp.replace(DATA / "thumb" / (key + ".webp"))
-        old = read(receipts / (x["stableID"] + ".json"), {})
-        row = {
-            **x,
-            **inf,
-            "sha256": key,
-            "bytes": len(raw),
-            "revision": rev,
-            "imported": int(time.time()),
-            "usage": "private-review"
-            if x.get("rightsUnknown", True)
-            else "check-notice",
-            "disabled": old.get("disabled", False),
-        }
-        write(receipts / (x["stableID"] + ".json"), row)
-    finally:
-        tmp.unlink(missing_ok=True)
+class AssetImporter:
+    def __init__(self, source=SRC, budget=quota):
+        self.source = source
+        self.budget = budget
+
+    def accept(self, x, raw, rev):
+        if not re.fullmatch(r"[\w-]{1,120}", x["stableID"]):
+            raise ValueError("bad_id")
+        if len(raw) > 32_000_000:
+            raise ValueError("oversize")
+        if raw[:100].strip().lower().startswith(b"<"):
+            raise ValueError("html")
+        key = sha(raw)
+        if Exclusions().blocks({**x, "sha256": key}):
+            raise ValueError("excluded_source")
+        if x.get("sha256", key) != key or x.get("bytes", len(raw)) != len(raw):
+            raise ValueError("checksum")
+        pic = self.source / key
+        tmp = DATA / "thumb" / (key + ".tmp")
+        try:
+            inf = probe(io.BytesIO(raw), tmp)
+            if x.get("type") == "gif" and inf["frames"] == 1:
+                raise ValueError("single_frame")
+            if (
+                not pic.exists()
+                or pic.stat().st_size != len(raw)
+                or sha(pic.read_bytes()) != key
+            ):
+                partial = self.source / (key + ".part")
+                self.budget.stream(partial, [raw], len(raw))
+                partial.replace(pic)
+            tmp.replace(DATA / "thumb" / (key + ".webp"))
+            old = read(receipts / (x["stableID"] + ".json"), {})
+            row = {
+                **x,
+                **inf,
+                "sha256": key,
+                "bytes": len(raw),
+                "revision": rev,
+                "imported": int(time.time()),
+                "usage": "private-review"
+                if x.get("rightsUnknown", True)
+                else "check-notice",
+                "disabled": old.get("disabled", False),
+            }
+            write(receipts / (x["stableID"] + ".json"), row)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def ingest(self, x, b):
+        with self.budget.reserve(len(b) + 2000000, len(b)):
+            self.accept(x, b, "public-site" if x.get("ui") else "local")
+
+
+importer = AssetImporter()
+accept = importer.accept
+ingest = importer.ingest
 
 
 class Fetcher:
@@ -476,11 +502,6 @@ def kind(x):
         if x["format"] == "gif"
         else "animated-other"
     )
-
-
-def ingest(x, b):
-    with quota.reserve(len(b) + 2000000, len(b)):
-        accept(x, b, "public-site" if x.get("ui") else "local")
 
 
 if __name__ == "__main__":

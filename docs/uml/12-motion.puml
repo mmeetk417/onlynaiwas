@@ -1,0 +1,88 @@
+@startuml
+skinparam dpi 269
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam titleFontSize 21
+skinparam titleFontColor #15364A
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam ArrowColor #36586D
+skinparam ArrowFontColor #213F53
+skinparam classBackgroundColor #F0F7FB
+skinparam classHeaderBackgroundColor #CDEAE7
+skinparam classBorderColor #36586D
+skinparam classAttributeIconSize 0
+skinparam classFontStyle bold
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageBorderColor #A2BBC9
+skinparam usecaseBackgroundColor #EFF8F7
+skinparam usecaseBorderColor #34766E
+skinparam actorBorderColor #26475B
+skinparam rectangleBorderColor #839FAE
+skinparam participantBackgroundColor #DDF3EE
+skinparam participantBorderColor #356269
+skinparam sequenceLifeLineBorderColor #5C798A
+skinparam sequenceGroupBackgroundColor #EAF3F7
+skinparam sequenceGroupBorderColor #7494A3
+skinparam sequenceMessageAlign center
+skinparam sequenceParticipantFontStyle bold
+skinparam defaultTextAlignment center
+hide footbox
+title Only奶娃s    /    顺序图 · 图片动起来与作品保存
+
+autonumber
+
+actor "获授权用户" as U
+participant "页面 : MotionController" as M
+participant "缓存 : ImageCache" as I
+participant "客户端 : StudioClient" as C
+participant "app.main" as A
+participant "服务 : CreationService" as S
+participant "jobs : Jobs" as J
+participant "作品库 : LibraryService" as L
+U -> M : 填写动作描述并选择时长
+M -> I : generationFile(主图)
+I --> M : 文件 ID
+M -> I : referenceFiles(ids, primary)
+opt 使用角色模板
+ I -> C : api("template-files", views)
+ C -> A : POST /api/template-files
+ A --> C : 角度与文件对应表
+ C --> I : 文件 ID 映射
+end
+I --> M : 已校验的参考图 ID
+M -> C : api("motion", 参数)
+C -> A : POST /api/motion
+A -> S : motion(d)
+S -> J : motion(db, owner, d)
+J --> S : 预估记录
+S --> A : quote
+A --> C : quote
+C --> M : quote
+M -> C : polishQuote(q, scope)
+C --> M : 是否采用润色
+U -> M : 勾选权利声明并确认
+M -> C : api("confirm/" + id, confirmation(...))
+C -> A : POST /api/confirm/{key}
+A -> S : confirm(key, d)
+S -> J : confirm(db, owner, key, credits, rights, polished)
+J --> S : 任务
+S --> A : 任务
+A --> C : 任务
+C --> M : 任务
+ref over M, J
+ 图 10  后台生成、取回和转码，页面取得完成状态
+end ref
+U -> M : 保存作品
+M -> C : api("info/" + result)
+C -> A : GET /api/info/{key}
+A --> C : 成品尺寸、时长
+C --> M : 文件元数据
+M -> C : api("save", {doc, title, out})
+C -> A : POST /api/save
+A -> L : save(d)
+L --> A : 已保存的作品
+A --> C : 作品
+C --> M : 成功
+M -> C : reload()
+@enduml

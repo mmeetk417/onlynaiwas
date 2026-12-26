@@ -1,301 +1,23 @@
 <script setup lang="ts">
-import {
-  ref,
-  reactive,
-  computed,
-  onMounted,
-  onUnmounted,
-  nextTick,
-  watch,
-} from "vue";
-import {
-  Search,
-  Download,
-  Shuffle,
-  Heart,
-  Images,
-  Clapperboard,
-  ArrowRight,
-  SlidersHorizontal,
-  ChevronLeft,
-  ChevronRight,
-  ChevronDown,
-  X,
-  WandSparkles,
-  UserRound,
-  Trash2,
-  LogOut,
-  RefreshCw,
-  ArrowDownToLine,
-  PenLine,
-  MonitorDown,
-  Sparkles,
-  Settings,
-  Star,
-  Check,
-  Copy,
-  Play,
-} from "lucide-vue-next";
-import {
-  state as s,
-  api,
-  desk,
-  need,
-  reload,
-  notify,
-  url,
-  thumb,
-  art,
-  download,
-  favorite,
-  liked,
-  stamp,
-} from "./state";
+import { Search, Download, Shuffle, Heart, Images, ArrowRight, SlidersHorizontal, ChevronLeft, ChevronRight, ChevronDown, X, WandSparkles, UserRound, Trash2, LogOut, RefreshCw, Eye, MonitorDown, Settings, Copy, Play } from "lucide-vue-next";
+import { state as s, desk, reload, url, thumb, art, download, favorite, liked, stamp, workLog } from "./state";
 import Studio from "./Studio.vue";
-const photos = ref<any[]>([]),
-  intent = ref([]),
-  total = ref(0),
-  studio = ref<any>(),
-  modal = ref<any>(),
-  source = ref<any>(),
-  playing = ref(""),
-  busy = ref(false),
-  more = ref(false),
-  sub = ref("作品"),
-  selected = ref(),
-  err = ref(""),
-  spin = ref(false),
-  server = ref("");
-const fields = {
-  role: "角色",
-  topic: "主题",
-  mood: "情绪",
-  fmt: "格式",
-  tag: "标签",
-};
-const f = reactive({
-  q: "",
-  role: "",
-  mood: "",
-  topic: "",
-  fmt: "",
-  tag: "",
-  shuffle: 0,
-});
-const account = reactive({
-  name: "",
-  password: "",
-  old: "",
-  nick: "",
-  avatar: "",
-});
-const roles = {
-  奶蛙: "frog",
-  小奶蛙: "little",
-  奶蛋: "egg",
-  奶鼠: "mouse",
-  奶豆: "bean",
-  奶屎: "poo",
-  奶龙本体: "dragon",
-};
-let seq = 0,
-  top = 0,
-  index = 0,
-  sourceList: any[] = [],
-  previewSeq = 0;
-const filtered = computed(() => Object.values(f).some(Boolean));
-async function search(append = false) {
-  const n = ++seq;
-  busy.value = true;
-  try {
-    const r = await api(
-      "browse?" +
-        new URLSearchParams({
-          ...f,
-          shuffle: String(f.shuffle),
-          skip: String(append ? photos.value.length : 0),
-        }),
-    );
-    if (n === seq) {
-      photos.value = append ? [...photos.value, ...r.list] : r.list;
-      total.value = r.count;
-      intent.value = r.intent;
-    }
-  } finally {
-    if (n === seq) busy.value = false;
-  }
-}
-function reset() {
-  Object.assign(f, {
-    q: "",
-    role: "",
-    mood: "",
-    topic: "",
-    fmt: "",
-    tag: "",
-    shuffle: 0,
-  });
-  search();
-}
-function filter(k: string, v: string) {
-  f[k] = f[k] === v ? "" : v;
-  f.shuffle = 0;
-  search();
-}
-async function boot() {
-  const entry = !s.ready && location.hash;
-  try {
-    await reload();
-    await search();
-    if (entry) await shortcut();
-  } catch (e) {
-    s.net = true;
-  }
-}
-async function shortcut() {
-  const name = {
-    "#gif": "GIF 制作",
-    "#edit": "图片编辑",
-    "#replace": "视频换角色",
-  }[location.hash];
-  if (!name) return;
-  await go("studio");
-  await studio.value.chooseMode(name);
-}
-async function go(tab: string) {
-  if (tab === "me" && !s.user) {
-    need(() => go("me"));
-    return;
-  }
-  if (s.tab === "home") top = window.scrollY;
-  s.tab = tab;
-  modal.value = null;
-  if (tab === "me") {
-    await reload();
-    if (s.user) Object.assign(account, s.user);
-  }
-  await nextTick();
-  window.scrollTo(0, tab === "home" ? top : 0);
-}
-async function show(x: any, list = photos.value) {
-  sourceList = list;
-  index = list.findIndex((i) => i.id === x.id);
-  modal.value = x;
-  source.value = null;
-  const n = ++previewSeq;
-  const r = await api("source/" + x.id);
-  if (n === previewSeq) source.value = r;
-}
-function move(delta: number) {
-  show(
-    sourceList[(index + delta + sourceList.length) % sourceList.length],
-    sourceList,
-  );
-}
-async function edit(x: any) {
-  modal.value = null;
-  await go("studio");
-  await studio.value.open(x);
-}
-async function resume(x: any) {
-  await go("studio");
-  await studio.value.restore(x);
-}
-async function job(x: any) {
-  await go("studio");
-  studio.value.job(x);
-}
-function close() {
-  if (s.login) {
-    s.login = "";
-    s.pending = null;
-  } else modal.value = null;
-}
-async function enter(action = s.login) {
-  if (spin.value) return;
-  spin.value = true;
-  err.value = "";
-  try {
-    await api("account/" + action, account);
-    account.password = account.old = "";
-    s.login = "";
-    if (action === "logout") {
-      studio.value.clear();
-      s.tab = "home";
-      sub.value = "作品";
-    }
-    await reload();
-    if (s.user) Object.assign(account, s.user);
-    const task = s.pending;
-    s.pending = null;
-    if (task) {
-      await task();
-      return;
-    }
-    notify(
-      action === "logout"
-        ? "已退出"
-        : action === "password" || action === "profile"
-          ? "已更新"
-          : "登录成功",
-    );
-  } catch (e: any) {
-    err.value = e.message;
-    notify(e.message);
-  } finally {
-    spin.value = false;
-  }
-}
-async function remove(x: any) {
-  if (confirm("确定删除此记录？删除后无法恢复。")) {
-    await api("item/" + x.id, {}, "DELETE");
-    await reload();
-  }
-}
-function keys(e: KeyboardEvent) {
-  if (e.key === "Escape") close();
-  if (modal.value && !s.login) {
-    if (e.key === "ArrowRight") move(1);
-    if (e.key === "ArrowLeft") move(-1);
-  }
-}
-watch(
-  () => s.login,
-  () => (err.value = ""),
-);
-watch(
-  () => !!(modal.value || s.login),
-  (v) => (document.body.style.overflow = v ? "hidden" : ""),
-);
-function scroll() {
-  playing.value = "";
-}
-function failedImage(e: Event) {
-  const img = e.target as HTMLImageElement;
-  if (!img.dataset.fallback) {
-    img.dataset.fallback = "1";
-    img.src = art("pink-crying");
-    s.net = true;
-  }
-}
-onMounted(() => {
-  boot();
-  window.addEventListener("hashchange", shortcut);
-  window.addEventListener("keydown", keys);
-  window.addEventListener("scroll", scroll);
-  if (desk) desk.server().then((v) => (server.value = v));
-});
-onUnmounted(() => {
-  window.removeEventListener("keydown", keys);
-  window.removeEventListener("hashchange", shortcut);
-  window.removeEventListener("scroll", scroll);
-});
+import Guide from "./Guide.vue";
+import { AppController } from "./AppController";
+
+const {
+  photos, intent, total, studio, modal, work, workDialog, draftCanvas,
+  previewIssue, choice, picker, playing, busy, more, sub, err, spin, server,
+  destinations, fields, f, account, roles, filtered, guidePage, search, reset,
+  filter, boot, guideAction, go, show, move, chooseTool, startWithPhoto,
+  previewWork, job, close, enter, changeServer, remove, failedImage
+} = new AppController();
 </script>
 <template>
   <header>
     <div class="nav wrap">
       <button class="brand" @click="go('home')">
-        <img src="/icon.svg" />Only奶娃s
+        <img src="./assets/laugh.gif" alt="" />Only奶娃s
       </button>
       <nav>
         <button :class="{ on: s.tab === 'home' }" @click="go('home')">
@@ -309,7 +31,7 @@ onUnmounted(() => {
           aria-label="下载 Windows 客户端"
           class="client"
           v-if="!desk"
-          href="/download/OnlyNaiwas-1.0.0-x64.exe"
+          href="/download/OnlyNaiwas-1.1.0-x64.exe"
           download
           ><MonitorDown /><span>Windows 客户端</span></a
         >
@@ -326,7 +48,7 @@ onUnmounted(() => {
     </div>
   </header>
   <div class="network" v-if="s.net">
-    连接没跟上，画布还在本页
+    连接暂时中断，请重新连接
     <button class="btn" @click="boot"><RefreshCw />重新连接</button>
   </div>
   <main class="wrap home" v-show="s.tab === 'home'">
@@ -380,7 +102,7 @@ onUnmounted(() => {
             @click="filter('role', role)"
           >
             <img :src="art(key)" />{{
-              role === "奶蛙" ? "奶娃" : role.replace("本体", "")
+              role.replace("奶蛙", "奶娃").replace("本体", "")
             }}
           </button></template
         >
@@ -402,24 +124,15 @@ onUnmounted(() => {
           </select></label
         >
       </div>
-      <div class="row moods">
-        <button :class="{ chosen: !f.mood }" @click="filter('mood', '')">
-          全部情绪</button
-        ><button
-          v-for="(n, k) in s.facets.mood"
-          :class="{ chosen: f.mood === String(k) }"
-          @click="filter('mood', String(k))"
-        >
-          {{ k }}</button
-        ><i></i
-        ><button
+      <div class="row formats">
+        <button
           v-for="(n, k) in s.facets.fmt"
           :class="{ chosen: f.fmt === String(k) }"
           @click="filter('fmt', String(k))"
         >
           {{ k }}
         </button>
-        <button v-if="filtered" @click="reset" class="text"><X />清空</button
+        <button v-if="filtered" @click="reset()" class="text"><X />清空</button
         ><small class="push">{{
           busy ? "正在翻找…" : total + " 个表情"
         }}</small>
@@ -454,32 +167,14 @@ onUnmounted(() => {
             <Heart />
           </button>
         </div>
-        <button class="make" title="进入工坊" @click="edit(x)">
+        <button v-if="x.fmt === '静态图'" class="make" title="进入工坊" @click="chooseTool(x)">
           <WandSparkles />
         </button>
       </article>
     </div>
     <div class="empty" v-if="!photos.length && !busy && s.ready">
-      <img :src="art('pink-crying')" />没翻到，换个心情试试
-      <div class="row">
-        <button class="btn" @click="reset">清空筛选</button
-        ><button
-          class="btn"
-          @click="
-            Object.assign(f, {
-              role: '',
-              topic: '',
-              fmt: '',
-              tag: '',
-              q: '',
-              mood: '开心',
-            });
-            search();
-          "
-        >
-          看看开心的
-        </button>
-      </div>
+      <img :src="art('pink-crying')" />没找到匹配的表情
+      <button class="btn" @click="reset()">清空筛选</button>
     </div>
     <button
       class="btn center"
@@ -489,14 +184,10 @@ onUnmounted(() => {
     >
       {{ busy ? "正在加载" : "再来一批" }}<ChevronDown />
     </button>
-    <footer>
-      私网素材库 · 来源 NaiwaHub　权利归原作者，使用前请查看单项来源与许可
-    </footer>
   </main>
   <Studio
     v-show="s.tab === 'studio'"
     ref="studio"
-    @home="go('home')"
     @library="go('me')"
   />
   <main class="wrap profile" v-if="s.tab === 'me' && s.user">
@@ -521,21 +212,22 @@ onUnmounted(() => {
       <article v-for="x in s.favs" class="card">
         <button @click="show(x, s.favs)"><img :src="thumb(x.id)" /></button>
         <div class="row">
-          <button @click="edit(x)">进入工坊</button
+          <button v-if="x.fmt === '静态图'" @click="chooseTool(x)">进入工坊</button
+          ><button v-else @click="download(x.id, x.ext)"><Download />下载</button
           ><button class="red push" @click="favorite(x)"><Heart /></button>
         </div>
       </article>
     </div>
     <div class="grid" v-if="sub === '作品'">
       <article class="card" v-for="x in s.works">
-        <button @click="resume(x)">
+        <button @click="previewWork(x)">
           <img :src="thumb(x.out || x.doc.frames[0].id)" /></button
         ><strong>{{ x.title }}</strong
         ><small
           >{{ x.out ? x.fmt.toUpperCase() : "草稿" }} · {{ stamp(x.ts) }}</small
         >
         <div class="row">
-          <button class="btn" @click="resume(x)"><PenLine />继续编辑</button
+          <button class="btn" @click="previewWork(x)"><Eye />预览</button
           ><button v-if="x.out" title="下载" @click="download(x.out, x.fmt)">
             <Download /></button
           ><button title="删除" class="push" @click="remove(x)">
@@ -549,8 +241,8 @@ onUnmounted(() => {
         <button @click="job(x)">
           {{
             x.params.mode === "h3"
-              ? "AI 动图 · " + x.params.prompt.slice(0, 18)
-              : x.params.mode.toUpperCase()
+              ? "图片动起来 · " + x.params.prompt.slice(0, 18)
+              : s.modes?.[x.params.mode]?.label || x.params.mode.toUpperCase()
           }}
           · {{ x.state }} <ArrowRight /></button
         ><small>{{ stamp(x.ts) }} {{ x.id.slice(-8) }}</small
@@ -568,9 +260,9 @@ onUnmounted(() => {
         </button>
       </div>
       <div class="history row" v-for="x in s.works">
-        <button @click="resume(x)">{{ x.title }} <ArrowRight /></button
+        <button @click="previewWork(x)">{{ x.title }} <ArrowRight /></button
         ><small
-          >{{ stamp(x.ts) }} · {{ x.doc.log?.join(" → ") || "手动编辑" }} →
+          >{{ stamp(x.ts) }} · {{ workLog(x.doc.log) }} →
           保存成功</small
         >
       </div>
@@ -619,7 +311,52 @@ onUnmounted(() => {
       </button>
     </div>
   </main>
-  <div class="veil" v-if="modal" @click.self="close">
+  <dialog
+    v-if="choice"
+    ref="picker"
+    class="tool-picker"
+    aria-labelledby="tool-title"
+    @close="choice = null"
+    @click.self="picker.close()"
+  >
+    <section>
+      <button class="cross" aria-label="关闭" @click="picker.close()"><X /></button>
+      <div class="chosen-photo">
+        <img :src="thumb(choice.id)" :alt="choice.title" />
+        <div>
+          <h2 id="tool-title">想用这张图做什么？</h2>
+          <small>{{ choice.title }}</small>
+        </div>
+      </div>
+      <button
+        v-for="item in destinations"
+        :key="item.tool"
+        class="tool-choice"
+        :aria-label="item.label"
+        @click="startWithPhoto(item.tool)"
+      >
+        <span class="choice-icon"><component :is="item.icon" /></span>
+        <span><strong>{{ item.label }}</strong><small>{{ item.hint }}</small></span>
+        <ChevronRight />
+      </button>
+    </section>
+  </dialog>
+  <dialog ref="workDialog" class="pop work-preview" aria-label="作品预览"
+    @click.self="workDialog?.close()" @close="work = null">
+    <section v-if="work">
+      <button class="cross" aria-label="关闭预览" @click="workDialog?.close()"><X /></button>
+      <h2>{{ work.title }}</h2>
+      <img v-if="work.out" class="full" :src="url(work.out)" :alt="work.title" />
+      <template v-else>
+        <small>{{ previewIssue || "草稿 · 首帧预览" }}</small>
+        <canvas v-show="!previewIssue" ref="draftCanvas" class="full" />
+      </template>
+      <button v-if="work.out" class="primary" @click="download(work.out, work.fmt)">
+        <Download />下载 {{ work.fmt.toUpperCase() }}
+      </button>
+    </section>
+  </dialog>
+  <div class="veil" v-if="modal" v-show="!choice" @click.self="close">
     <div class="pop detail">
       <button class="cross" @click="close"><X /></button>
       <div class="viewer">
@@ -649,7 +386,7 @@ onUnmounted(() => {
           </button>
         </div>
         <div class="row">
-          <button class="primary" @click="edit(modal)">
+          <button v-if="modal.fmt === '静态图'" class="primary" @click="chooseTool(modal)">
             <WandSparkles />进入工坊</button
           ><button class="btn" @click="download(modal.id, modal.ext)">
             <Download />原图</button
@@ -662,40 +399,22 @@ onUnmounted(() => {
             <Copy />
           </button>
         </div>
-        <details open v-if="source">
-          <summary>来源与用途</summary>
-          <small v-if="source.rights?.sourceNotes?.zh">{{
-            source.rights.sourceNotes.zh
-          }}</small>
-          <small v-if="source.rights?.attributionURL">{{
-            source.rights.attributionURL
-          }}</small>
-          <small
-            >{{ source.creator?.name || source.creator || "作者待核验" }} ·
-            {{ source.rights?.license || "权利待核验"
-            }}<br />仅供私网查阅。编辑前请确认已获得相应用途授权。<br /><a
-              v-if="modal.src"
-              :href="modal.src"
-              target="_blank"
-              rel="noreferrer"
-              >NaiwaHub 原页 ↗</a
-            >　<a :href="'/api/source/' + modal.id" target="_blank"
-              >完整署名记录</a
-            ></small
-          >
-        </details>
+        <small v-if="modal.author || modal.license">{{ [modal.author, modal.license].filter(Boolean).join(" · ") }}</small>
       </div>
     </div>
   </div>
   <div class="veil" v-if="s.login" @click.self="close">
     <form
       class="pop signin"
-      @submit.prevent="s.login === 'server' ? desk.setServer(server) : enter()"
+      @submit.prevent="s.login === 'server' ? changeServer() : enter()"
     >
       <button type="button" class="cross" @click="close"><X /></button>
       <template v-if="s.login === 'server'"
         ><h2>服务器地址</h2>
-        <input v-model="server" required /><button class="primary">
+        <input v-model="server" required aria-label="服务器地址" />
+        <small v-if="err">{{ err }}</small>
+        <button type="button" @click="server = 'https://onlynaiwas.top'; err = ''">恢复官网地址</button>
+        <button class="primary">
           保存并重连
         </button></template
       >
@@ -725,6 +444,7 @@ onUnmounted(() => {
       >
     </form>
   </div>
+  <Guide :page="guidePage" @action="guideAction" />
   <div class="toast" v-if="s.notice">
     <img
       v-if="s.ready"

@@ -35,8 +35,10 @@ def test(host="http://127.0.0.1:18080"):
     post(b, "account/register", **user())
     values = get("me")
     assert values["total"] > 100
-    assert get("browse", q="奶史") == get("browse", q="奶屎")
-    print("aliases", get("browse", q="奶史")["count"])
+    assert "奶屎" not in values["facets"]["role"]
+    assert not any(t["name"] == "奶屎" for t in values["templates"])
+    assert get("browse", q="小奶娃") == get("browse", role="小奶蛙")
+    assert get("browse", q="奶屎")["count"] == 0
     for facet in ["role", "fmt", "mood", "topic"]:
         for k, n in values["facets"][facet].items():
             r = get("browse", **{facet: k})
@@ -62,17 +64,14 @@ def test(host="http://127.0.0.1:18080"):
     assert post(
         a, "create", q="帮我做一张奶娃躺在床上不想上早八的表情包，配一句抽象文案"
     )["cached"]
-    assert (
-        post(
-            a, "create", q="只要文案", base=r["target"], method="deepseek", confirm=True
-        )["mode"]
-        == "本地规则"
-    )
-    assert (
-        post(a, "create", q="AI生图", method="image", confirm=True)["mode"]
-        == "本地规则"
-    )
-    print("local cache and fallback OK")
+    for method in ("deepseek", "image"):
+        assert (
+            a.post(
+                "create", json=dict(q="只要文案", method=method, confirm=True)
+            ).status_code
+            == 400
+        )
+    print("local cache and provider lock OK")
     raw = io.BytesIO()
     Image.new("RGB", (180, 160), "green").save(raw, "PNG")
 
@@ -101,7 +100,9 @@ def test(host="http://127.0.0.1:18080"):
     assert b.post("resume/" + j["id"], json={}).status_code == 404
     assert post(a, "jobs", **d)["id"] == j["id"]
     assert (
-        a.post("jobs", json=dict(d, mode="lite", end=5.5, character=file)).status_code
+        a.post(
+            "jobs", json=dict(d, mode="replace", end=5.5, character=file)
+        ).status_code
         == 403
     )
     print("private files/works/tasks and default deny passed")

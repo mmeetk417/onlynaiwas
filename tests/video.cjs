@@ -16,7 +16,7 @@ const { chromium } = require("playwright"),
     await p.goto("http://127.0.0.1:18080/");
     await p.locator(".tile img").first().waitFor();
     await p.getByText("奶娃创意工坊", { exact: true }).first().click();
-    await p.getByText("替换视频人物", { exact: true }).click();
+    await p.getByText("视频换人", { exact: true }).click();
     await p
       .locator('input[accept*="video/mp4"]')
       .setInputFiles("tests/out/shapes.mp4");
@@ -28,12 +28,12 @@ const { chromium } = require("playwright"),
     }, src);
     console.log("Range", range);
     assert.deepEqual(range, [206, 128]);
-    await p.locator(".videoGrid aside select").first().selectOption("gif");
+    await p.getByLabel("输出方式").selectOption("gif");
     const inputs = p.locator(".videos input[type=number]");
     await inputs.nth(0).fill("1");
     await inputs.nth(1).fill("3");
-    await p.locator(".videoGrid aside select").nth(1).selectOption("240");
-    await p.locator(".videoGrid aside select").nth(2).selectOption("8");
+    await p.locator(".videoGrid aside select").nth(0).selectOption("240");
+    await p.locator(".videoGrid aside select").nth(1).selectOption("8");
     await p.locator(".videos summary").click();
     await p.locator(".videos details input").nth(2).fill("0.8");
     await p.getByText("本地编码", { exact: true }).click();
@@ -48,9 +48,8 @@ const { chromium } = require("playwright"),
     const dl = p.waitForEvent("download");
     await button.click();
     await (await dl).saveAs("tests/out/video.gif");
-    await p.getByText("回工坊配字", { exact: true }).click();
-    await p.locator("canvas").waitFor();
-    console.log("video to gif & import OK");
+    assert.equal(await p.getByText("回工坊配字").count(), 0);
+    console.log("video to GIF download OK");
   } finally {
     await b.close();
   }

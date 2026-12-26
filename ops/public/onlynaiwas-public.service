@@ -1,0 +1,18 @@
+[Unit]
+Description=OnlyNaiwas loopback origin for Cloudflare Tunnel
+After=onlynaiwas-api.service
+
+[Service]
+WorkingDirectory=%h/apps/onlynaiwas-public
+Environment=LD_LIBRARY_PATH=%h/apps/onlynaiwas/bin/usr/lib/x86_64-linux-gnu
+ExecStartPre=%h/apps/onlynaiwas/bin/usr/sbin/nginx -p %h/apps/onlynaiwas-public/ -c run/nginx.conf -t
+ExecStart=%h/apps/onlynaiwas/bin/usr/sbin/nginx -p %h/apps/onlynaiwas-public/ -c run/nginx.conf -g 'daemon off;'
+UMask=0077
+NoNewPrivileges=yes
+Restart=on-failure
+RestartSec=5
+MemoryMax=256M
+LimitCORE=0
+
+[Install]
+WantedBy=default.target

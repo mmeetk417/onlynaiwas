@@ -1,0 +1,74 @@
+@startuml
+skinparam dpi 300
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam titleFontSize 21
+skinparam titleFontColor #15364A
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam ArrowColor #36586D
+skinparam ArrowFontColor #213F53
+skinparam classBackgroundColor #F0F7FB
+skinparam classHeaderBackgroundColor #CDEAE7
+skinparam classBorderColor #36586D
+skinparam classAttributeIconSize 0
+skinparam classFontStyle bold
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageBorderColor #A2BBC9
+skinparam usecaseBackgroundColor #EFF8F7
+skinparam usecaseBorderColor #34766E
+skinparam actorBorderColor #26475B
+skinparam rectangleBorderColor #839FAE
+skinparam participantBackgroundColor #DDF3EE
+skinparam participantBorderColor #356269
+skinparam sequenceLifeLineBorderColor #5C798A
+skinparam sequenceGroupBackgroundColor #EAF3F7
+skinparam sequenceGroupBorderColor #7494A3
+skinparam sequenceMessageAlign center
+skinparam sequenceParticipantFontStyle bold
+skinparam defaultTextAlignment center
+hide footbox
+title Only奶娃s    /    用例图 · 创意工坊
+
+left to right direction
+actor "使用者" as User
+actor "已登录用户" as Member
+actor "获授权用户" as AI
+Member --|> User
+AI --|> Member
+rectangle "Only奶娃s · 创意工坊" {
+  usecase "上传图片或视频" as Upload
+  usecase "本地截取 GIF 或 MP4" as Local
+  usecase "选择片段与裁剪范围" as Range
+  usecase "预览或下载结果" as Download
+  usecase "保存动图作品" as Save
+  usecase "图片动起来" as Animate
+  usecase "视频换人" as Replace
+  usecase "动作跟拍" as Transfer
+  usecase "核对生成指令与授权" as Review
+  usecase "润色提示词" as Polish
+  usecase "生成视频" as Generate
+  usecase "继续查询原任务" as Resume
+}
+actor "外部视频服务" as Provider
+actor "外部润色服务" as Model
+User -- Upload
+User -- Local
+User -- Download
+Member -- Save
+Member -- Resume
+AI -- Animate
+AI -- Replace
+AI -- Transfer
+Local ..> Range : <<include>>
+Replace ..> Range : <<include>>
+Transfer ..> Range : <<include>>
+Animate ..> Generate : <<include>>
+Replace ..> Generate : <<include>>
+Transfer ..> Generate : <<include>>
+Generate ..> Review : <<include>>
+Polish ..> Review : <<extend>>  开启润色
+Generate -- Provider
+Resume -- Provider
+Polish -- Model
+@enduml

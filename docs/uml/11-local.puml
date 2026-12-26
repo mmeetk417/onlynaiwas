@@ -1,0 +1,80 @@
+@startuml
+skinparam dpi 254
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam titleFontSize 21
+skinparam titleFontColor #15364A
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam ArrowColor #36586D
+skinparam ArrowFontColor #213F53
+skinparam classBackgroundColor #F0F7FB
+skinparam classHeaderBackgroundColor #CDEAE7
+skinparam classBorderColor #36586D
+skinparam classAttributeIconSize 0
+skinparam classFontStyle bold
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageBorderColor #A2BBC9
+skinparam usecaseBackgroundColor #EFF8F7
+skinparam usecaseBorderColor #34766E
+skinparam actorBorderColor #26475B
+skinparam rectangleBorderColor #839FAE
+skinparam participantBackgroundColor #DDF3EE
+skinparam participantBorderColor #356269
+skinparam sequenceLifeLineBorderColor #5C798A
+skinparam sequenceGroupBackgroundColor #EAF3F7
+skinparam sequenceGroupBorderColor #7494A3
+skinparam sequenceMessageAlign center
+skinparam sequenceParticipantFontStyle bold
+skinparam defaultTextAlignment center
+hide footbox
+title Only奶娃s    /    顺序图 · 本地裁剪与导出
+
+autonumber
+
+actor "使用者" as U
+participant "页面 : VideoController" as UI
+participant "客户端 : StudioClient" as C
+participant "app.main" as A
+participant "服务 : CreationService" as S
+participant "jobs : Jobs" as J
+participant "步骤 : EncodeStep" as Step
+participant "编码器 : Encode" as E
+participant "存储 : MediaStore" as M
+U -> UI : 设置片段、裁剪框及 GIF 或 MP4
+UI -> C : api("jobs", d)
+C -> A : POST /api/jobs
+A -> S : prepare(d)
+S -> J : prepare(db, owner, 参数)
+J -> E : validate(db, user, p)
+E -> M : locate(db, user, video)
+M --> E : 视频元数据
+E --> J : 校验通过
+J -> J : 保存排队任务并提交
+J --> S : job
+S --> A : job
+A --> C : job
+C --> UI : job
+par 后台执行
+ J -> J : work() 选取任务并调用 step(db, r)
+ J -> Step : execute()
+ Step -> Step : save("正在转码")
+ Step -> E : run(db, owner, p)
+ E -> E : 调用 FFmpeg
+ E -> M : put(db, user, path, video, "encode")
+ M --> E : 文件记录
+ E --> Step : 文件记录
+ Step -> Step : done(row)
+else 页面查询
+ loop 首次及仍有进行中任务时
+  UI -> C : api("jobs")
+  C -> A : GET /api/jobs
+  A -> S : history()
+  S --> A : 可见任务
+  A --> C : 任务列表
+  C --> UI : 更新当前任务
+ end
+end
+U -> UI : 下载结果
+UI -> C : download(result, ext)
+@enduml

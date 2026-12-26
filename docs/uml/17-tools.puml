@@ -1,0 +1,85 @@
+@startuml
+skinparam dpi 330
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam titleFontSize 21
+skinparam titleFontColor #15364A
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam ArrowColor #36586D
+skinparam ArrowFontColor #213F53
+skinparam classBackgroundColor #F0F7FB
+skinparam classHeaderBackgroundColor #CDEAE7
+skinparam classBorderColor #36586D
+skinparam classAttributeIconSize 0
+skinparam classFontStyle bold
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageBorderColor #A2BBC9
+skinparam usecaseBackgroundColor #EFF8F7
+skinparam usecaseBorderColor #34766E
+skinparam actorBorderColor #26475B
+skinparam rectangleBorderColor #839FAE
+skinparam participantBackgroundColor #DDF3EE
+skinparam participantBorderColor #356269
+skinparam sequenceLifeLineBorderColor #5C798A
+skinparam sequenceGroupBackgroundColor #EAF3F7
+skinparam sequenceGroupBorderColor #7494A3
+skinparam sequenceMessageAlign center
+skinparam sequenceParticipantFontStyle bold
+skinparam defaultTextAlignment center
+hide footbox
+title Only奶娃s    /    类图 · 素材选择、裁剪与动画反馈
+
+hide circle
+hide empty members
+skinparam ranksep 62
+skinparam nodesep 45
+' src/ReferenceImages.vue#L11
+class ReferencePicker {
+  +openTemplates()
+  +choose(t)
+  +toggle(id)
+  +apply()
+  +addFiles(event)
+  -cancel()
+}
+' src/CropPreview.vue#L14
+class CropController {
+  +change(i, e)
+  +fit(canvas, w, h)
+  -draw()
+}
+' src/Pet.vue#L9
+class PetPlayer {
+  +canvas
+  +loaded
+  -timer
+  -play
+}
+' src/state.ts#L21
+class StudioClient {
+  +upload(blob, video)
+  +api(path, body, method)
+}
+' src/canvas.ts#L26
+class ImageCache {
+  -readImage(id)
+  -retrieve(id, start)
+  +loadImg(id)
+}
+' src/canvas.ts#L24
+class Unavailable
+ReferencePicker ..> StudioClient : 上传参考图
+ImageCache ..> StudioClient : 上传与模板导入
+ImageCache ..> Unavailable : 终止重试
+note bottom of CropController
+  监听视频事件与裁剪参数。
+  组件清理时取消动画帧并移除监听。
+end note
+note bottom of PetPlayer
+  根据 phase 属性播放待机、
+  思考循环或回答结束帧。
+end note
+CropController -[hidden]right- PetPlayer
+PetPlayer -[hidden]down- ReferencePicker
+@enduml

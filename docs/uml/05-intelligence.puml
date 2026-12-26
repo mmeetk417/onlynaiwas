@@ -1,0 +1,120 @@
+@startuml
+skinparam dpi 300
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam titleFontSize 21
+skinparam titleFontColor #15364A
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam ArrowColor #36586D
+skinparam ArrowFontColor #213F53
+skinparam classBackgroundColor #F0F7FB
+skinparam classHeaderBackgroundColor #CDEAE7
+skinparam classBorderColor #36586D
+skinparam classAttributeIconSize 0
+skinparam classFontStyle bold
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageBorderColor #A2BBC9
+skinparam usecaseBackgroundColor #EFF8F7
+skinparam usecaseBorderColor #34766E
+skinparam actorBorderColor #26475B
+skinparam rectangleBorderColor #839FAE
+skinparam participantBackgroundColor #DDF3EE
+skinparam participantBorderColor #356269
+skinparam sequenceLifeLineBorderColor #5C798A
+skinparam sequenceGroupBackgroundColor #EAF3F7
+skinparam sequenceGroupBorderColor #7494A3
+skinparam sequenceMessageAlign center
+skinparam sequenceParticipantFontStyle bold
+skinparam defaultTextAlignment center
+hide footbox
+title Only奶娃s    /    类图 · 图库、智能体与提示词
+
+hide circle
+hide empty members
+skinparam nodesep 45
+skinparam ranksep 54
+
+' app/agent.py#L378
+class Assistant {
+  +create(db, user, q, base, count, method, fresh, nonce, put)
+}
+' app/agent.py#L100
+class Catalog {
+  +reload()
+  +find(q, role, topic, mood, fmt, tag, shuffle, creative)
+  +filters()
+}
+' app/agent.py#L308
+class Captions {
+  +candidates(spec, title)
+}
+' app/agent.py#L27
+class Intent {
+  +parse(q)
+}
+' app/agent.py#L335
+class DeepSeek {
+  +generate(q)
+}
+' app/agent.py#L363
+class Picture {
+  +generate(q)
+}
+' app/guide.py#L63
+class GuideService {
+  +help_entry(d)
+  +parse(raw, d)
+  +reply(db, user, d)
+}
+' app/guide.py#L55
+class Question {
+  +question : str
+  +page : Literal
+  +useAI : bool
+
+}
+' app/guide.py#L49
+class Turn {
+  +question : str
+  +answer : str
+
+}
+' app/agdr.py#L160
+class QuotePolisher {
+  +polish(db, user, key, scope)
+}
+' app/timeline.py#L19
+class ClipSampler {
+  +max_frames : int
+  +sample_clip(path, seconds, preview)
+}
+' app/agdr.py#L68
+class PromptClient {
+  +request(p, pictures, frames)
+  +request_body(p, pictures, frames)
+  +complete(body, limit, long)
+}
+Assistant --> Catalog : library
+Assistant --> Captions : captions
+Assistant --> DeepSeek : planner
+Assistant --> Picture : painter
+Catalog "1" *-- "1" Intent : intent
+GuideService ..> Question
+Question --> "0..4" Turn : history
+GuideService ..> PromptClient : agdr.complete
+QuotePolisher ..> PromptClient : request
+QuotePolisher ..> ClipSampler : sample_clip
+Intent -[hidden]down- GuideService
+note bottom of Assistant
+  当前 /api/create 仅允许 local。
+  planner 与 painter 保留在内部接口。
+end note
+' app/agent.py#L328
+class Plan {
+  +tool : Literal
+  +words : list[str]
+  +lines : list[str]
+}
+DeepSeek ..> Plan : 解析
+@enduml

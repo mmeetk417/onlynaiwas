@@ -1,73 +1,86 @@
-"""Run on the private systemd deployment after stopping this project's API and synchronizer."""
+"""Create the private systemd deployment archive while the API and sync are stopped."""
 
-import subprocess, time, os, shutil, tarfile
-from .db import CONFIG, ROOT, DATA
-from .quota import usage, quota, lock
+import os
+import subprocess
+import tarfile
+import time
+
+from .db import CONFIG, ROOT
+from .quota import lock, quota, usage
+
+
+class DeploymentBackup:
+    def __init__(self, root=ROOT, config=CONFIG, budget=quota):
+        self.root = root
+        self.config = config
+        self.budget = budget
+        self.directory = root / "backups"
+
+    def run(self):
+        self.directory.mkdir(mode=0o700, exist_ok=True)
+        status = subprocess.run(
+            ["systemctl", "--user", "is-active", "--quiet", "onlynaiwas-api"]
+        )
+        if status.returncode == 0:
+            raise RuntimeError("Stop onlynaiwas-api before taking a consistent backup")
+        with lock(self.root / "meta" / "sync.lock", False):
+            if any(self.directory.glob("*.tar")):
+                raise RuntimeError(
+                    "An existing backup is present. Move it to an approved location before making another."
+                )
+            data = self.root / "data"
+            inputs = [data / name for name in ("receipts", "private", "thumb", "originals")]
+            inputs.append(self.root / "meta")
+            sqlsize = max(100_000_000, usage(data / "mysql")[0] * 2)
+            need = sum(usage(*inputs)) + sqlsize * 2 + 64_000_000
+            with self.budget.reserve(need, need):
+                import resource
+
+                resource.setrlimit(resource.RLIMIT_FSIZE, (need, need))
+                self._archive(inputs, sqlsize)
+
+    def _dump(self, sql, sqlsize):
+        env = {
+            **os.environ,
+            "LD_LIBRARY_PATH": str(self.root / "bin/usr/lib/x86_64-linux-gnu"),
+        }
+        with subprocess.Popen(
+            [
+                self.root / "bin/usr/bin/mysqldump",
+                "--defaults-file=" + str(self.config / "admin.cnf"),
+                "-S",
+                str(self.root / "run/mysql.sock"),
+                "--single-transaction",
+                "--no-tablespaces",
+                "naiwa",
+            ],
+            env=env,
+            stdout=subprocess.PIPE,
+        ) as child:
+            self.budget.stream(
+                sql, iter(lambda: child.stdout.read(65536), b""), sqlsize
+            )
+            if child.wait():
+                raise RuntimeError("database export failed")
+
+    def _archive(self, inputs, sqlsize):
+        out = self.directory / time.strftime("%Y-%m-%d-%H%M%S.part")
+        sql = self.directory / "naiwa.sql.part"
+        try:
+            self._dump(sql, sqlsize)
+            with tarfile.open(out, "w") as archive:
+                archive.add(sql, "naiwa.sql")
+                for path in inputs:
+                    archive.add(path, str(path.relative_to(self.root)))
+            out.replace(out.with_suffix(".tar"))
+            print(out.with_suffix(".tar"))
+        finally:
+            out.unlink(missing_ok=True)
+            sql.unlink(missing_ok=True)
 
 
 def backup():
-    backups = ROOT / "backups"
-    backups.mkdir(mode=0o700, exist_ok=True)
-    if (
-        subprocess.run(
-            ["systemctl", "--user", "is-active", "--quiet", "onlynaiwas-api"]
-        ).returncode
-        == 0
-    ):
-        raise RuntimeError("Stop onlynaiwas-api before taking a consistent backup")
-    with lock(ROOT / "meta" / "sync.lock", False):
-        if next(backups.glob("*.tar")):
-            raise RuntimeError(
-                "An existing backup is present. Move it to an approved location before making another."
-            )
-        inputs = [
-            DATA / "receipts",
-            DATA / "private",
-            DATA / "thumb",
-            DATA / "originals",
-            ROOT / "meta",
-        ]
-        sqlsize = max(100_000_000, usage(DATA / "mysql")[0] * 2)
-        assets = sum(usage(*inputs))
-        need = assets + sqlsize * 2 + 64_000_000
-        with quota.reserve(need, need):
-            import resource
-
-            resource.setrlimit(resource.RLIMIT_FSIZE, (need, need))
-            env = {
-                **os.environ,
-                "LD_LIBRARY_PATH": str(ROOT / "bin/usr/lib/x86_64-linux-gnu"),
-            }
-            out = backups / time.strftime("%Y-%m-%d-%H%M%S.part")
-            sql = backups / "naiwa.sql.part"
-            try:
-                with subprocess.Popen(
-                    [
-                        ROOT / "bin/usr/bin/mysqldump",
-                        "--defaults-file=" + str(CONFIG / "admin.cnf"),
-                        "-S",
-                        str(ROOT / "run/mysql.sock"),
-                        "--single-transaction",
-                        "--no-tablespaces",
-                        "naiwa",
-                    ],
-                    env=env,
-                    stdout=subprocess.PIPE,
-                ) as child:
-                    quota.stream(
-                        sql, iter(lambda: child.stdout.read(65536), b""), sqlsize
-                    )
-                    if child.wait():
-                        raise RuntimeError("database export failed")
-                with tarfile.open(out, "w") as archive:
-                    archive.add(sql, "naiwa.sql")
-                    for path in inputs:
-                        archive.add(path, str(path.relative_to(ROOT)))
-                out.replace(out.with_suffix(".tar"))
-                print(out.with_suffix(".tar"))
-            finally:
-                out.unlink(missing_ok=True)
-                sql.unlink(missing_ok=True)
+    DeploymentBackup().run()
 
 
 if __name__ == "__main__":

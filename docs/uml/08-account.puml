@@ -1,0 +1,72 @@
+@startuml
+skinparam dpi 300
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam titleFontSize 21
+skinparam titleFontColor #15364A
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam ArrowColor #36586D
+skinparam ArrowFontColor #213F53
+skinparam classBackgroundColor #F0F7FB
+skinparam classHeaderBackgroundColor #CDEAE7
+skinparam classBorderColor #36586D
+skinparam classAttributeIconSize 0
+skinparam classFontStyle bold
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageBorderColor #A2BBC9
+skinparam usecaseBackgroundColor #EFF8F7
+skinparam usecaseBorderColor #34766E
+skinparam actorBorderColor #26475B
+skinparam rectangleBorderColor #839FAE
+skinparam participantBackgroundColor #DDF3EE
+skinparam participantBorderColor #356269
+skinparam sequenceLifeLineBorderColor #5C798A
+skinparam sequenceGroupBackgroundColor #EAF3F7
+skinparam sequenceGroupBorderColor #7494A3
+skinparam sequenceMessageAlign center
+skinparam sequenceParticipantFontStyle bold
+skinparam defaultTextAlignment center
+hide footbox
+title Only奶娃s    /    顺序图 · 注册并接管访客素材
+
+autonumber
+
+actor "访客" as User
+participant "页面 : AppController" as UI
+participant "客户端 : StudioClient" as Client
+participant "app.main" as API
+participant "sessions : SessionService" as Auth
+participant "记录仓库 : Records" as R
+participant "db : Session" as DB
+User -> UI : 填写账号并注册
+UI -> Client : api("account/register", d)
+Client -> API : POST /api/account/register
+API -> API : current(req, db)
+API -> Auth : auth("register", req, res, d, db, s)
+activate Auth
+Auth -> R : rate(账号操作范围, 24, 60)
+Auth -> DB : commit()
+Auth -> DB : get(Row, 账号键)
+alt 账号已存在
+  Auth --> API : HTTPException(409)
+  API --> Client : 409
+  Client --> UI : 提示账号已存在
+else 注册成功
+  Auth -> R : add("user", ... aiEnabled=False)
+  opt 原会话属于访客
+    Auth -> R : items("file", 访客) 和 items("job", 访客)
+    Auth -> Auth : 将文件和任务的 owner 改为用户 ID
+  end
+  Auth -> DB : delete(s)
+  Auth -> Auth : issue(db, res, 用户 ID)
+  Auth -> R : add("session", ...)
+  Auth -> DB : commit()
+  Auth -> Auth : profile(db, 用户 ID)
+  Auth --> API : 资料及 daily 兼容字段
+  API --> Client : 200 与会话 Cookie
+  Client --> UI : 用户资料
+  UI -> Client : reload()
+end
+deactivate Auth
+@enduml

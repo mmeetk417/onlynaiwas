@@ -55,7 +55,7 @@ After=network.target $4
 [Service]
 WorkingDirectory=$D
 Environment=LD_LIBRARY_PATH=$LD_LIBRARY_PATH
-Environment=VIGGLE_API_KEY_FILE=$C/viggle
+Environment=JEEKMIND_API_KEY_FILE=$C/jeekmind_api_key
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=TMPDIR=$D/data/tmp
 EnvironmentFile=-$C/settings

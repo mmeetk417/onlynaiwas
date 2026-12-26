@@ -1,0 +1,117 @@
+@startuml
+skinparam dpi 300
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam titleFontSize 21
+skinparam titleFontColor #15364A
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam ArrowColor #36586D
+skinparam ArrowFontColor #213F53
+skinparam classBackgroundColor #F0F7FB
+skinparam classHeaderBackgroundColor #CDEAE7
+skinparam classBorderColor #36586D
+skinparam classAttributeIconSize 0
+skinparam classFontStyle bold
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageBorderColor #A2BBC9
+skinparam usecaseBackgroundColor #EFF8F7
+skinparam usecaseBorderColor #34766E
+skinparam actorBorderColor #26475B
+skinparam rectangleBorderColor #839FAE
+skinparam participantBackgroundColor #DDF3EE
+skinparam participantBorderColor #356269
+skinparam sequenceLifeLineBorderColor #5C798A
+skinparam sequenceGroupBackgroundColor #EAF3F7
+skinparam sequenceGroupBorderColor #7494A3
+skinparam sequenceMessageAlign center
+skinparam sequenceParticipantFontStyle bold
+skinparam defaultTextAlignment center
+hide footbox
+title Only奶娃s    /    类图 · 视频任务与多态执行
+
+hide circle
+hide empty members
+skinparam nodesep 45
+skinparam ranksep 54
+
+' app/video.py#L71
+interface GenerationProvider <<interface>> {
+  +headers()
+  +submit(id, p)
+  +query(key)
+  +take(url, db, owner)
+}
+' app/jeekmind.py#L106
+class JeekMind {
+  +headers()
+  +upload(key, ext)
+  +submit(id, p)
+  +query(key)
+  +take(url, db, owner)
+}
+' app/video.py#L259
+class Jobs {
+  +motion(db, user, request)
+  +prepare(db, user, p)
+  +confirm(db, user, key, credits, rights, polished)
+  +work()
+  +step(db, r)
+}
+' app/video.py#L80
+abstract class JobStep {
+  +db : Session
+  +row : Row
+  +provider : GenerationProvider
+  +encoder : Encode
+  {abstract} +execute()
+  +save(state, **kw)
+  +done(row)
+}
+' app/video.py#L132
+class SubmitStep {
+  +execute()
+}
+' app/video.py#L183
+class PollStep {
+  +execute()
+}
+' app/video.py#L166
+class EncodeStep {
+  +execute()
+}
+' app/video.py#L107
+class GifStep {
+  +execute()
+}
+' app/media.py#L103
+class Encode {
+  +validate(db, user, d)
+  +run(db, user, d, as_mp4)
+}
+' app/media.py#L12
+class MediaStore {
+  +put(db, user, path, video, origin)
+  +locate(db, user, id)
+  +inspect_video(path)
+}
+' app/quota.py#L53
+class Quota {
+  +reserve(n, asset)
+  {static} +stream(path, chunks, limit, append)
+}
+Jobs --> "1" GenerationProvider : provider
+JeekMind ..|> GenerationProvider
+Jobs --> "1" Encode : encoder
+Jobs ..> JobStep : 选择并执行
+JobStep <|-- SubmitStep
+JobStep <|-- PollStep
+JobStep <|-- EncodeStep
+JobStep <|-- GifStep
+Encode --> "1" MediaStore : store
+MediaStore --> "1" Quota : budget
+' app/jeekmind.py#L72
+class Rejected
+JeekMind ..> Rejected : 抛出
+SubmitStep ..> Rejected : 处理
+@enduml

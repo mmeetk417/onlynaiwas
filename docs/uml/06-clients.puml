@@ -1,0 +1,109 @@
+@startuml
+skinparam dpi 300
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam titleFontSize 21
+skinparam titleFontColor #15364A
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam ArrowColor #36586D
+skinparam ArrowFontColor #213F53
+skinparam classBackgroundColor #F0F7FB
+skinparam classHeaderBackgroundColor #CDEAE7
+skinparam classBorderColor #36586D
+skinparam classAttributeIconSize 0
+skinparam classFontStyle bold
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageBorderColor #A2BBC9
+skinparam usecaseBackgroundColor #EFF8F7
+skinparam usecaseBorderColor #34766E
+skinparam actorBorderColor #26475B
+skinparam rectangleBorderColor #839FAE
+skinparam participantBackgroundColor #DDF3EE
+skinparam participantBorderColor #356269
+skinparam sequenceLifeLineBorderColor #5C798A
+skinparam sequenceGroupBackgroundColor #EAF3F7
+skinparam sequenceGroupBorderColor #7494A3
+skinparam sequenceMessageAlign center
+skinparam sequenceParticipantFontStyle bold
+skinparam defaultTextAlignment center
+hide footbox
+title Only奶娃s    /    类图 · 客户端控制器与桌面连接
+
+hide circle
+hide empty members
+skinparam nodesep 45
+skinparam ranksep 54
+
+' src/AppController.ts#L7
+class AppController {
+  +search(append)
+  +enter(action)
+  +guideAction({target, value})
+  +previewWork(x)
+}
+' src/Studio.vue#L11
+class StudioController {
+  +job(x)
+  +clear()
+  +chooseMode(tool)
+}
+' src/MotionController.ts#L6
+class MotionController {
+  +generate()
+  +pay()
+  +save()
+  +restore(x)
+}
+' src/VideoController.ts#L6
+class VideoController {
+  +submit()
+  +pay()
+  +poll(force)
+  +restore(x)
+  +seek(t)
+  +play()
+}
+' src/Guide.vue#L21
+class GuideController {
+  +send()
+  +action(a)
+}
+' src/state.ts#L21
+class StudioClient {
+  +api(path,body,method)
+  +reload()
+  +upload(blob,video)
+  +favorite(x)
+  +polishQuote(q,scope)
+}
+' src/canvas.ts#L26
+class ImageCache {
+  +loadImg(id)
+  +generationFile(id)
+  +referenceFiles(ids,primary)
+  +previewDraft(c,d)
+}
+' desktop/main.cjs#L245
+class DesktopApplication {
+  +start()
+  +privileged(e)
+}
+' desktop/main.cjs#L96
+class DesktopConnection {
+  +setServer(value)
+  +handle(req)
+  +proxy(req,u)
+}
+AppController ..> StudioController : 组件引用
+StudioController ..> MotionController
+StudioController ..> VideoController
+GuideController ..> StudioClient
+MotionController ..> StudioClient
+VideoController ..> StudioClient
+MotionController ..> ImageCache
+VideoController ..> ImageCache
+ImageCache ..> StudioClient
+DesktopApplication ..> DesktopConnection : 创建并注册
+StudioClient -[hidden]down- DesktopApplication
+@enduml

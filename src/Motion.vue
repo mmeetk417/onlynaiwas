@@ -1,333 +1,27 @@
 <script setup lang="ts">
-import { ref, computed, onUnmounted, watch } from "vue";
-import {
-  Upload,
-  Download,
-  Sparkles,
-  Images,
-  Film,
-  X,
-  WandSparkles,
-  RefreshCw,
-  Pencil,
-  Check,
-  ArrowRight,
-  ImagePlus as ImagePlusIcon,
-  Shuffle,
-} from "lucide-vue-next";
-import {
-  api,
-  state as s,
-  thumb,
-  url,
-  upload,
-  download,
-  need,
-  notify,
-  nonce,
-  size,
-  stamp,
-  reload,
-} from "./state";
-import { loadImg, frame, freshDoc } from "./canvas";
-import { presets, effect } from "./effects";
+import PolishOptions from "./PolishOptions.vue";
+import ReferenceImages from "./ReferenceImages.vue";
+import PromptReview from "./PromptReview.vue";
+import { Upload, Download, Images, X, WandSparkles, RefreshCw, Check, ImagePlus as ImagePlusIcon, Shuffle } from "lucide-vue-next";
+import { state as s, thumb, url, download, size, stamp } from "./state";
+import { MotionController } from "./MotionController";
 
-const emit = defineEmits(["edit", "manual"]);
 const props = defineProps<{ visible: boolean }>();
-const source = ref(""),
-  title = ref(""),
-  prompt = ref(""),
-  seconds = ref(5);
-const choices = ref<any[]>([]),
-  task = ref<any>(),
-  quote = ref<any>(),
-  rights = ref(false);
-const working = ref(""),
-  issue = ref(""),
-  local = ref(""),
-  showOriginal = ref(false);
-const localTitle = ref("");
-const input = ref<HTMLInputElement>(),
-  textBox = ref<HTMLTextAreaElement>(),
-  preview = ref<HTMLDivElement>();
-const clock = ref(Date.now() / 1000);
-const examples = [
-  "慢慢握紧拳头，抬头看向前方",
-  "朝镜头眨眨眼，笑着挥手",
-  "左右摇头，再回到起始姿势",
-];
-const recent = computed(() =>
-  s.jobs.filter((x: any) => x.params.mode === "h3"),
-);
-const price = computed(() => s.motion?.rate * seconds.value);
-const result = computed(() => local.value || task.value?.result);
-const output = computed(() =>
-  result.value && !showOriginal.value ? result.value : source.value,
-);
-const pending = computed(
-  () =>
-    task.value &&
-    !["完成", "失败", "待恢复", "提交状态未知", "转码待重试"].includes(
-      task.value.state,
-    ),
-);
-const locked = computed(() => !!working.value || pending.value);
-const localEffect = computed(() => {
-  const text = prompt.value
-    .trim()
-    .replace(/^(让)?(画面|图片|照片|背景)?(中|里)?(加上|开始|出现)?/, "")
-    .replace(/[。！! ]+$/, "");
-  return presets.find(
-    (x, i) =>
-      x === text ||
-      [
-        /^(下雪|下起雪来|飘起雪花|雪花飘落)$/,
-        /^(星星闪烁|闪闪发光|星光闪烁)$/,
-        /^(爱心飘起来|飘爱心|冒爱心)$/,
-        /^(推近镜头|慢慢放大|镜头慢慢拉近)$/,
-      ][i].test(text),
-  );
-});
-let seq = 0;
-const timer = setInterval(() => {
-  if (props.visible) clock.value = Date.now() / 1000;
-}, 1000);
-onUnmounted(() => clearInterval(timer));
-watch(
-  () => s.jobs,
-  (jobs) => {
-    if (task.value) task.value = jobs.find((j: any) => j.id === task.value.id);
-  },
-);
-watch(
-  () => props.visible,
-  async (v) => {
-    if (!v) {
-      quote.value = null;
-      return;
-    }
-    if (!source.value && !working.value) {
-      const last = recent.value.find(
-        (j: any) => !["完成", "失败"].includes(j.state),
-      );
-      if (last) restore(last);
-    }
-    if (!choices.value.length) await shuffle();
-  },
-);
-async function shuffle() {
-  const seed = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
-  choices.value = (
-    await api("browse?fmt=" + encodeURIComponent("静态图") + "&shuffle=" + seed)
-  ).list
-    .filter((x: any) => !x.ms)
-    .slice(0, 12);
-}
-function reset() {
-  seq++;
-  working.value =
-    source.value =
-    title.value =
-    prompt.value =
-    local.value =
-    issue.value =
-      "";
-  task.value = quote.value = null;
-  seconds.value = 5;
-  showOriginal.value = false;
-}
-function pick(id: string, label: string) {
-  if (locked.value) return;
-  source.value = id;
-  title.value = label;
-  task.value = quote.value = null;
-  local.value = issue.value = "";
-  showOriginal.value = false;
-}
-async function run(label: string, fn: (id: number) => Promise<void>) {
-  if (working.value) return;
-  const id = ++seq;
-  issue.value = "";
-  working.value = label;
-  try {
-    await fn(id);
-  } catch (e: any) {
-    if (seq === id) issue.value = e.message || "操作未完成，请重试";
-  } finally {
-    if (seq === id) working.value = "";
-  }
-}
-async function chooseFile(e: Event) {
-  const target = e.target as HTMLInputElement,
-    file = target.files?.[0];
-  target.value = "";
-  if (!file || locked.value) return;
-  await setImage(file, file.name);
-}
-async function setImage(file: Blob, label: string) {
-  await run("读取图片…", async (id) => {
-    if (file.size > s.motion.maxBytes)
-      throw Error("请选择 20 MiB 以内的静态图片");
-    const info = await upload(file);
-    if (info.frames !== 1 || !["webp", "png", "jpeg"].includes(info.format))
-      throw Error("请选择单张静态图。已有 GIF 请点「逐帧编辑」。");
-    if (seq === id) {
-      working.value = "";
-      pick(info.id, label);
-    }
-  });
-}
-async function useCanvas(file: Blob) {
-  if (locked.value) return false;
-  await setImage(file, "来自图片编辑");
-  return !issue.value;
-}
-async function gallery(x: any) {
-  if (
-    locked.value ||
-    (x.unknown &&
-      !window.confirm(
-        "此图库素材的改编权待核验。请仅在有权使用时继续，选图不会发给外部服务。",
-      ))
-  )
-    return;
-  await loadImg(x.id);
-  pick(x.id, x.title);
-}
-function restore(x: any) {
-  reset();
-  task.value = x;
-  source.value = x.params.image;
-  prompt.value = x.params.prompt;
-  seconds.value = x.params.seconds;
-  title.value = "历史首帧";
-}
-function focusResult() {
-  if (window.innerWidth < 850)
-    preview.value?.scrollIntoView({ block: "center", behavior: "smooth" });
-}
-async function generate() {
-  if (locked.value || quote.value) return;
-  if (!source.value) {
-    input.value?.click();
-    return;
-  }
-  if (!prompt.value.trim()) {
-    textBox.value?.focus();
-    issue.value = "写一句动作描述，或点下方示例。";
-    return;
-  }
-  const name = localEffect.value;
-  if (name) {
-    return run("正在合成…", async (id) => {
-      const blob = await readSource();
-      const out = await effect(blob, name, (n) => {
-        if (seq !== id) throw Error("已取消");
-        working.value = "合成 GIF · " + n + "/32";
-      });
-      const f = await upload(out);
-      if (seq !== id) return;
-      task.value = null;
-      local.value = f.id;
-      localTitle.value = prompt.value;
-      showOriginal.value = false;
-      focusResult();
-    });
-  }
-  if (!s.user) return need(generate);
-  await run("核对图片和费用…", async (id) => {
-    if (!s.configured?.VIGGLE)
-      throw Error("服务器暂未配置 Viggle，可先使用免费特效。");
-    if (!s.user.daily) {
-      await reload();
-      if (!s.user?.daily)
-        throw Error(
-          "当前账号未开通 AI 动作。请联系机主授权，或选一个免费特效。",
-        );
-    }
-    let image = source.value;
-    if (!image.startsWith("file-")) {
-      const blob = await readSource();
-      if (blob.size > s.motion.maxBytes)
-        throw Error("图片超过 20 MiB，请缩小后重试");
-      image = (await upload(blob)).id;
-    }
-    if (seq !== id || !props.visible) return;
-    const q = await api("motion", {
-      image,
-      prompt: prompt.value.trim(),
-      seconds: seconds.value,
-      nonce: nonce(),
-    });
-    if (seq !== id || !props.visible) return;
-    rights.value = false;
-    quote.value = q;
-  });
-}
-async function readSource() {
-  const r = await fetch(url(source.value));
-  if (!r.ok) throw Error("图片读取失败，请重新选图");
-  return r.blob();
-}
-async function pay() {
-  const q = quote.value;
-  if (!q || !rights.value || working.value) return;
-  await run("登记任务…", async (id) => {
-    const j = await api("confirm/" + q.id, {
-      credits: q.price.credits,
-      confirm: true,
-      rights: true,
-    });
-    if (seq !== id) return;
-    quote.value = null;
-    source.value = j.params.image;
-    task.value = j;
-    local.value = "";
-    showOriginal.value = false;
-    s.jobs = [j, ...s.jobs.filter((x: any) => x.id !== j.id)];
-    focusResult();
-  });
-}
-async function resume() {
-  await run("恢复任务…", async (id) => {
-    const j = await api("resume/" + task.value.id, {});
-    if (seq === id) {
-      task.value = j;
-      s.jobs = [j, ...s.jobs.filter((x: any) => x.id !== j.id)];
-    }
-  });
-}
-async function edit() {
-  emit("edit", await api("info/" + result.value));
-}
-async function save() {
-  if (!s.user) return need(save);
-  await run("保存中…", async (id) => {
-    const x = await api("info/" + result.value);
-    const doc = {
-      ...freshDoc(),
-      w: x.width,
-      h: x.height,
-      title: (
-        task.value?.params.prompt ||
-        localTitle.value ||
-        "我的动图"
-      ).slice(0, 46),
-      frames: [frame(x.id, x.width, x.height, x.ms)],
-      log: [task.value ? "Viggle H3 首帧动画" : "本地动效", "循环 GIF"],
-    };
-    await api("save", { doc, title: doc.title, out: x.id });
-    await reload();
-    if (seq === id) notify("动图已保存到我的作品");
-  });
-}
-defineExpose({ reset, restore, useCanvas });
+
+const {
+  source, title, prompt, seconds, choices, task, quote, rights, working,
+  issue, showOriginal, references, addingRefs, polishScope, usePolish, scope,
+  input, textBox, preview, clock, examples, recent, result, output, pending,
+  locked, shuffle, reset, pick, chooseFile, gallery, restore, generate, pay,
+  resume, save, applyDraft
+} = new MotionController(props);
+defineExpose({ reset, restore, pick, applyDraft });
 </script>
 <template>
   <div class="motion">
     <section class="box motion-pic">
       <div class="row">
-        <h2><i>1</i>选一张图片</h2>
+        <h2><i>1</i>选择主图</h2>
         <button class="btn push" :disabled="locked" @click="input?.click()">
           <Upload />{{ source ? "换一张" : "上传图片" }}
         </button>
@@ -361,12 +55,14 @@ defineExpose({ reset, restore, useCanvas });
           {{ showOriginal ? "播放 GIF" : "看原图" }}
         </button>
       </div>
+      <ReferenceImages v-if="source && s.motion?.maxReferences"
+        :key="source" :primary="source" :disabled="locked"
+        v-model="references" v-model:uploading="addingRefs" />
       <div v-if="result" class="row downloads">
         <button class="primary" @click="download(result, 'gif')">
           <Download />下载 GIF
         </button>
         <button class="btn" @click="save" :disabled="locked">保存作品</button>
-        <button class="btn" @click="edit"><Pencil />加字 / 贴纸</button>
       </div>
       <div class="row">
         <b><Images /> 从图库挑一张</b>
@@ -412,24 +108,21 @@ defineExpose({ reset, restore, useCanvas });
           </button>
         </div>
       </div>
-      <template v-if="!localEffect">
-        <div class="row times">
-          <b>时长</b>
-          <button
-            v-for="n in s.motion?.seconds"
-            :disabled="locked"
-            :class="{ selected: seconds === n }"
-            @click="seconds = n"
-          >
-            {{ n }} 秒
-          </button>
-        </div>
-        <small
-          >Viggle H3 根据首帧生成动作，自动转成循环
-          GIF。确认费用后才会发送图片和描述。</small
+      <div class="row times">
+        <b>时长</b>
+        <button
+          v-for="n in s.motion?.seconds"
+          :disabled="locked"
+          :class="{ selected: seconds === n }"
+          @click="seconds = n"
         >
-      </template>
-      <small v-else>免费特效 · 浏览器本地合成，保留原图内容。</small>
+          {{ n }} 秒
+        </button>
+      </div>
+      <small
+        >根据图片和描述生成视频，自动转为循环 GIF。</small
+      >
+      <PolishOptions v-if="s.configured?.AGDR" v-model="polishScope" :disabled="locked" :count="references.length" />
       <button class="primary generate" :disabled="locked" @click="generate">
         <WandSparkles />{{
           working ||
@@ -437,17 +130,15 @@ defineExpose({ reset, restore, useCanvas });
             ? task.state + "…"
             : !source
               ? "先选一张图片"
-              : localEffect
-                ? "免费生成 GIF"
-                : "生成 GIF · 预计 " + price + " 积分")
+              : scope === "off" ? "核对生成内容" : "润色并预览指令")
         }}
       </button>
       <p role="alert" v-if="issue && !quote">{{ issue }}</p>
       <small
         v-else-if="
-          !localEffect && !pending && !result && s.user && !s.user.daily
+          !pending && !result && s.user && !s.user.daily
         "
-        >账号尚未开通共享积分，可先试试下面的免费特效。</small
+        >当前账号未开通 AI 动作，请联系机主授权。</small
       >
       <div class="motion-task" v-if="task" aria-live="polite">
         <b>AI 动作 · {{ task.state }}</b>
@@ -480,7 +171,7 @@ defineExpose({ reset, restore, useCanvas });
           :disabled="!!working"
           @click="resume"
         >
-          <RefreshCw />{{ task.mp4 ? "免费重试转 GIF" : "继续查询" }}
+          <RefreshCw />{{ task.mp4 ? "重试转 GIF" : "继续查询" }}
         </button>
         <small v-if="task.result"
           >{{ task.resultInfo.width }} × {{ task.resultInfo.height }} ·
@@ -492,37 +183,14 @@ defineExpose({ reset, restore, useCanvas });
         </button>
         <details>
           <summary>任务详情</summary>
+          <p v-if="task.usedPolish">采用的润色稿 · {{ task.suggestion.prompt }}</p>
           <small
             >{{ task.params.prompt }}<br />请求号 {{ task.id }}<br />{{
               task.remote
-            }}<br />{{
-              task.price.actual != null
-                ? "本次实际消耗 " + task.price.actual + " 积分"
-                : "估算 " + task.price.credits + " 积分，实际结算未提供"
             }}</small
           >
         </details>
       </div>
-      <div class="effects">
-        <b><Sparkles /> 免费特效</b>
-        <small>给整张图加动效，人物动作请用上方 AI 生成。</small>
-        <div class="row examples">
-          <button
-            v-for="t in presets"
-            :class="{ selected: t === localEffect }"
-            :disabled="locked"
-            @click="
-              prompt = t;
-              issue = '';
-            "
-          >
-            {{ t }}
-          </button>
-        </div>
-      </div>
-      <button class="manual" @click="emit('manual')">
-        <Film />多张图拼接 / 逐帧编辑<ArrowRight class="push" />
-      </button>
       <details v-if="recent.length" class="motion-log">
         <summary>最近的 AI 动图任务（{{ recent.length }}）</summary>
         <button
@@ -552,24 +220,20 @@ defineExpose({ reset, restore, useCanvas });
         </button>
         <h2>确认生成 GIF</h2>
         <img :src="url(quote.params.image)" alt="准备发送的首帧" />
-        <p>{{ quote.params.prompt }}</p>
         <small
-          >将向 Viggle H3 发送上图和动作描述，生成 {{ quote.price.seconds }} 秒
-          {{ quote.price.resolution }} 视频（{{
-            quote.params.aspect_ratio
-          }}）。服务器自动转为循环 GIF。</small
+          >{{ quote.params.seconds }} 秒
+          · {{ quote.params.resolution }} ·
+          {{ quote.params.aspect_ratio }}，自动转 GIF</small
         >
-        <b
-          >预计 {{ quote.price.credits }} 积分 · US$
-          {{ Number(quote.price.usd).toFixed(2) }}</b
-        >
+        <PromptReview :quote="quote" v-model="usePolish" :disabled="!!working"
+          @update:model-value="rights = false" />
         <label
           ><input type="checkbox" v-model="rights" />
-          我有权使用此图片，并同意将它和描述发送给 Viggle。</label
+          我有权使用以上图片，同意将全部图片和指令发送给外部生成服务。</label
         >
         <p role="alert" v-if="issue">{{ issue }}</p>
         <button class="primary" :disabled="!!working || !rights" @click="pay">
-          <Check />{{ working || "确认付费生成" }}
+          <Check />{{ working || "确认生成" }}
         </button>
         <button :disabled="!!working" @click="quote = null">取消</button>
       </section>
@@ -588,8 +252,7 @@ defineExpose({ reset, restore, useCanvas });
 }
 .motion .box,
 .motion-confirm,
-.motion-task,
-.effects {
+.motion-task {
   display: flex;
   flex-direction: column;
   gap: 15px;
@@ -598,8 +261,7 @@ defineExpose({ reset, restore, useCanvas });
   padding: clamp(16px, 1.6vw, 27px);
 }
 .motion h2,
-.motion-pic b,
-.effects b {
+.motion-pic b {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -734,12 +396,6 @@ defineExpose({ reset, restore, useCanvas });
   min-height: 50px;
   font-size: 16px;
   width: 100%;
-}
-.effects,
-.manual {
-  border-top: 1px solid var(--line);
-  padding-top: 17px;
-  gap: 10px;
 }
 .motion-task {
   background: var(--cream);

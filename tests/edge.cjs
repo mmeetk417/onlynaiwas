@@ -66,15 +66,26 @@ const test = async () => {
     await p.locator(".meta .row button:has(svg.lucide-heart)").click();
     await p.locator(".meta .red").waitFor();
     await p.locator(".meta .primary").click();
-    await btn("加字").click();
-    await p.locator('textarea[placeholder="输入文字"]').fill("气到静音");
-    await p.waitForTimeout(3500);
+    await p.locator(".tool-picker").getByRole("button", {name: "图片动起来"}).click();
+    await p.locator(".motion-screen img").waitFor();
+    assert.equal(await p.locator(".editor,.manual,.effects").count(), 0);
     await capture("studio");
-    await btn("保存成品").click();
-    await p.getByText("成品和可编辑图层已保存").waitFor();
-    const dl = p.waitForEvent("download");
-    await btn("导出").click();
-    await (await dl).saveAs(out + "export.png");
+    // Seed an old-format PNG work for the read-only library and cross-client tests.
+    await p.evaluate(async () => {
+      const c = document.createElement("canvas");
+      c.width = c.height = 128;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#fdde67";
+      ctx.fillRect(0, 0, 128, 128);
+      const img = await fetch("/api/upload", {method:"POST", headers:{"X-Only":"1"},
+        body:await new Promise(resolve=>c.toBlob(resolve))});
+      if (!img.ok) throw Error("fixture upload failed");
+      const {id} = await img.json();
+      const doc = {w:128,h:128,frames:[{id,w:128,h:128,x:.5,y:.5,z:1}],layers:[],log:[]};
+      const r = await fetch("/api/save", {method:"POST",headers:{"X-Only":"1","Content-Type":"application/json"},
+        body:JSON.stringify({title:"测试作品",doc,out:id})});
+      if (!r.ok) throw Error("fixture save failed");
+    });
     await p.setViewportSize({ width: 390, height: 844 });
     await p.waitForTimeout(3600);
     await capture("phone-studio");
@@ -91,17 +102,14 @@ const test = async () => {
     console.log("saved", record.fav);
     await p.setViewportSize({ width: 1360, height: 880 });
     await btn("奶娃表情包").click();
-    await p.locator(".moods").getByText("GIF", { exact: true }).click();
+    await p.locator(".formats").getByText("GIF", { exact: true }).click();
     await p.waitForTimeout(750);
     await p.locator(".tile .pic:has(b)").first().click();
-    await p.locator(".meta .primary").click();
-    await p.locator("select.push").selectOption("gif");
-    await btn("加字").click();
-    await p.locator('textarea[placeholder="输入文字"]').fill("忍住！");
+    assert.equal(await p.locator(".meta .primary").count(), 0);
     const gif = p.waitForEvent("download", { timeout: 120000 });
-    await btn("导出").click();
+    await p.locator(".meta .btn").click();
     await (await gif).saveAs(out + "animated.gif");
-    console.log("GIF exported");
+    console.log("Original GIF downloaded");
   } catch (e) {
     await capture("failure");
     console.log(

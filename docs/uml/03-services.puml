@@ -1,0 +1,126 @@
+@startuml
+skinparam dpi 300
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam titleFontSize 21
+skinparam titleFontColor #15364A
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam ArrowColor #36586D
+skinparam ArrowFontColor #213F53
+skinparam classBackgroundColor #F0F7FB
+skinparam classHeaderBackgroundColor #CDEAE7
+skinparam classBorderColor #36586D
+skinparam classAttributeIconSize 0
+skinparam classFontStyle bold
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageBorderColor #A2BBC9
+skinparam usecaseBackgroundColor #EFF8F7
+skinparam usecaseBorderColor #34766E
+skinparam actorBorderColor #26475B
+skinparam rectangleBorderColor #839FAE
+skinparam participantBackgroundColor #DDF3EE
+skinparam participantBorderColor #356269
+skinparam sequenceLifeLineBorderColor #5C798A
+skinparam sequenceGroupBackgroundColor #EAF3F7
+skinparam sequenceGroupBorderColor #7494A3
+skinparam sequenceMessageAlign center
+skinparam sequenceParticipantFontStyle bold
+skinparam defaultTextAlignment center
+hide footbox
+title Only奶娃s    /    类图 · 请求处理与数据访问
+
+hide circle
+hide empty members
+skinparam nodesep 45
+skinparam ranksep 54
+
+' app/services.py#L25
+class UserService {
+  +db : Session
+  +owner : str
+
+}
+' app/services.py#L254
+class FileService {
+  +upload(req, video)
+  +info(key)
+  +template_files(keys)
+  +digest(digest)
+}
+' app/services.py#L315
+class LibraryService {
+  +library()
+  +favorite(key)
+  +save(d)
+  +remove(key)
+}
+' app/services.py#L392
+class CreationService {
+  +motion(d)
+  +prepare(d)
+  +confirm(key, d)
+  +history()
+  +resume(key)
+}
+' app/db.py#L92
+class Records {
+  +db : Session
+  +account(user)
+  +own(key, user, kind)
+  +items(kind, user)
+  +add(kind, owner, data, key)
+  +rate(scope, limit, seconds)
+  +spend(user, units)
+}
+' app/db.py#L58
+class Row {
+  +id : str
+  +kind : str
+  +owner : str
+  +ts : int
+  +data : dict
+  +update(**data)
+  +public()
+}
+' app/db.py#L54
+class Base
+' app/services.py#L165
+class SessionService {
+  +hasher : PasswordHasher
+  +issue(db, res, user)
+  +auth(action, req, res, d, db, s)
+  +profile(db, user)
+}
+' app/media.py#L12
+class MediaStore {
+  +put(db, user, path, video, origin)
+  +locate(db, user, id)
+}
+' app/video.py#L259
+class Jobs {
+  +motion(db, user, request)
+  +prepare(db, user, p)
+}
+' app/agent.py#L100
+class Catalog {
+  +one(key)
+  +reload()
+}
+' app/services.py#L35
+class GalleryService {
+  +browse(q, role, topic, mood, fmt, tag, shuffle, skip)
+  +character_templates()
+}
+UserService <|-- FileService
+UserService <|-- LibraryService
+UserService <|-- CreationService
+UserService "1" *-right- "1" Records : records
+Records ..> Row : 读写
+Base <|-- Row
+SessionService ..> Records : 经兼容函数
+FileService ..> MediaStore
+LibraryService ..> Catalog
+GalleryService --> "1" Catalog : catalog
+CreationService ..> Jobs
+@enduml

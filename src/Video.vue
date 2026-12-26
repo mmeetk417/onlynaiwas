@@ -1,361 +1,68 @@
 <script setup lang="ts">
-import {
-  ref,
-  reactive,
-  computed,
-  onMounted,
-  onUnmounted,
-  watch,
-  nextTick,
-} from "vue";
-import {
-  Pause,
-  Play,
-  StepForward,
-  StepBack,
-  Upload,
-  Download,
-  RefreshCw,
-  X,
-  Scissors,
-} from "lucide-vue-next";
-import {
-  state as s,
-  api,
-  need,
-  notify,
-  upload,
-  download,
-  nonce,
-  size,
-  url,
-  stamp,
-} from "./state";
-const emit = defineEmits(["gif", "overlay"]);
-const base = ref<any>(),
-  character = ref<any>(),
-  a = ref<HTMLVideoElement>(),
-  b = ref<HTMLVideoElement>(),
-  active = ref<any>(),
-  quote = ref<any>(),
-  busy = ref(""),
-  clock = ref(Date.now() / 1000),
-  find = ref(""),
-  result = ref(false),
-  overlay = ref(""),
-  zoom = ref(1),
-  speed = ref(1),
-  tick = ref(0),
-  playing = ref(false),
-  focus = ref("50% 50%");
-const p = reactive({
-  mode: "lite",
-  start: 0,
-  end: 0,
-  edge: 360,
-  fps: 12,
-  loop: true,
-  target: 5,
-  prompt: "",
-  crop: [0, 0, 1, 1],
-});
-const paid = computed(() => !["gif", "mp4"].includes(p.mode));
-const output = computed(() =>
-  active.value?.resultInfo?.fps ? active.value : null,
-);
-const videoJobs = computed(() => s.jobs.filter((j) => j.params.mode !== "h3"));
-const versions = computed(() =>
-  videoJobs.value.filter((j) => j.params.video === base.value?.id),
-);
-const info = computed(() =>
-  result.value && output.value ? output.value.resultInfo : base.value,
-);
-const selected = computed(() =>
-  result.value && output.value ? output.value.result : base.value?.id,
-);
-const origin = () => output.value?.params.start || 0;
-const stampInfo = (x: any) =>
-  x
-    ? [
-        x.width + " × " + x.height,
-        x.orientation,
-        x.fps ? x.fps + " fps" : "",
-        x.ms / 1000 + " 秒",
-        size(x.bytes),
-      ]
-        .filter(Boolean)
-        .join(" · ")
-    : "";
-const poster = ref("");
-let timer: any;
-function clear() {
-  stop();
-  a.value = undefined;
-  b.value = undefined;
-  base.value = null;
-  character.value = null;
-  active.value = null;
-  result.value = false;
-  quote.value = null;
-  overlay.value = "";
-  poster.value = "";
-}
-function stop() {
-  a.value?.pause();
-  b.value?.pause();
-  playing.value = false;
-}
-function seek(t: number) {
-  stop();
-  tick.value = t;
-  if (a.value) a.value.currentTime = t + (result.value ? origin() : 0);
-  if (b.value)
-    b.value.currentTime = Math.max(0, t - (result.value ? 0 : origin()));
-}
-function play() {
-  if (playing.value) return stop();
-  if (!a.value) return;
-  if (tick.value >= p.end || tick.value < p.start) seek(p.start);
-  for (const el of [a.value, b.value])
-    if (el) {
-      el.playbackRate = speed.value;
-      el.play().catch(() => notify("请等待视频加载后播放"));
-    }
-  playing.value = true;
-}
-function sync() {
-  if (!a.value || !playing.value) return;
-  tick.value = a.value.currentTime - (result.value ? origin() : 0);
-  if (
-    b.value &&
-    Math.abs(a.value.currentTime - origin() - b.value.currentTime) > 0.09
-  )
-    b.value.currentTime = Math.max(0, a.value.currentTime - origin());
-  if (tick.value >= p.end) stop();
-}
-async function pick(e: any, isVideo: boolean) {
-  const f = e.target.files[0];
-  if (!f) return;
-  e.target.value = "";
-  busy.value = "上传并读取媒体信息…";
-  try {
-    const x = await upload(f, isVideo);
-    if (isVideo) {
-      const saved = character.value;
-      clear();
-      character.value = saved;
-      base.value = x;
-      p.start = 0;
-      p.end = x.ms / 1000;
-      tick.value = 0;
-      p.crop = [0, 0, 1, 1];
-    } else character.value = x;
-  } finally {
-    busy.value = "";
-  }
-}
-async function submit() {
-  if (busy.value) return;
-  if (paid.value && !s.user) return need(submit);
-  if (paid.value && !character.value) throw Error("请先选择角色图片");
-  busy.value = paid.value ? "正在本地裁剪并核算费用…" : "正在加入编码队列…";
-  try {
-    const d = {
-      mode: p.mode,
-      start: p.start,
-      end: p.end,
-      crop: p.crop,
-      edge: p.edge,
-      fps: p.fps,
-      target: p.target,
-      loop: p.loop,
-      nonce: nonce(),
-      video: selected.value,
-      character: paid.value ? character.value.id : "",
-      overlay: paid.value ? "" : overlay.value,
-      prompt: p.mode === "agent" ? p.prompt : "",
-    };
-    const r = await api("jobs", d);
-    if (paid.value) quote.value = r;
-    else {
-      if (result.value) {
-        base.value = { ...info.value, id: d.video };
-        result.value = false;
-      }
-      active.value = r;
-      await poll(true);
-    }
-  } finally {
-    busy.value = "";
-  }
-}
-async function pay() {
-  if (!quote.value || busy.value) return;
-  busy.value = "正在登记…";
-  try {
-    const q = quote.value;
-    active.value = await api("confirm/" + q.id, {
-      credits: q.price.credits,
-      confirm: true,
-    });
-    quote.value = null;
-    await poll(true);
-  } finally {
-    busy.value = "";
-  }
-}
-async function poll(force = false) {
-  clock.value = Date.now() / 1000;
-  if (
-    !force &&
-    !s.jobs.some(
-      (j) =>
-        !["完成", "失败", "待恢复", "提交状态未知", "转码待重试"].includes(
-          j.state,
-        ),
-    )
-  )
-    return;
-  try {
-    s.jobs = await api("jobs");
-    if (active.value)
-      active.value =
-        s.jobs.find((j) => j.id === active.value.id) || active.value;
-  } catch {}
-}
-async function restore(x: any) {
-  clear();
-  active.value = x;
-  base.value = { id: x.params.video };
-  Object.assign(p, { ...x.params, crop: [...x.params.crop] });
-  if (x.params.character) character.value = { id: x.params.character };
-  await nextTick();
-  seek(p.start);
-}
-async function meta() {
-  if (!a.value) return;
-  const v = a.value;
-  if (!base.value?.ms) base.value = { ...(await api("info/" + base.value.id)) };
-  const c = document.createElement("canvas");
-  c.width = 180;
-  c.height = Math.round((v.videoHeight / v.videoWidth) * 180);
-  c.getContext("2d")?.drawImage(v, 0, 0, c.width, c.height);
-  poster.value = c.toDataURL();
-}
-function selectResult() {
-  stop();
-  result.value = !result.value;
-  p.mode = "gif";
-  p.start = 0;
-  p.end = info.value.ms / 1000;
-  p.crop = [0, 0, 1, 1];
-  overlay.value = "";
-  seek(0);
-}
-async function annotate() {
-  stop();
-  const v = result.value ? b.value : a.value;
-  const c = document.createElement("canvas");
-  c.width = v!.videoWidth;
-  c.height = v!.videoHeight;
-  c.getContext("2d")!.drawImage(v!, 0, 0);
-  const blob = await new Promise<Blob>((r) => c.toBlob(r, "image/png"));
-  const still = await upload(blob);
-  emit("overlay", { poster: still, w: c.width, h: c.height });
-}
-function failed() {
-  stop();
-  notify("视频加载失败，请检查连接后从历史版本重新打开");
-}
-function setOverlay(id: string) {
-  overlay.value = id;
-  p.mode = "mp4";
-}
-async function recover() {
-  await api("resume/" + active.value.id, {});
-  await poll(true);
-}
-function locate() {
-  const j = videoJobs.value.find(
-    (j) => j.id === find.value.trim() || j.remote === find.value.trim(),
-  );
-  if (j) restore(j);
-  else notify("本账户没有这个任务");
-}
-onMounted(() => (timer = setInterval(() => poll(), 4500)));
-onUnmounted(() => clearInterval(timer));
-watch([() => s.tab, () => s.tool], stop);
-defineExpose({ clear, restore, setOverlay });
+import PolishOptions from "./PolishOptions.vue";
+import ReferenceImages from "./ReferenceImages.vue";
+import PromptReview from "./PromptReview.vue";
+import CropPreview from "./CropPreview.vue";
+import { Pause, Play, StepForward, StepBack, Upload, Download, RefreshCw, X, Scissors } from "lucide-vue-next";
+import { state as s, download, size, url, stamp } from "./state";
+import { VideoController } from "./VideoController";
+
+const {
+  base, character, a, b, active, quote, busy, clock, find, result, zoom,
+  speed, tick, playing, flow, consent, references, addingRefs, polishScope,
+  usePolish, scope, transfer, label, p, paid, output, videoJobs, versions,
+  info, stampInfo, poster, master, duration, fullPlayer, fullVideo,
+  movieStyle, clear, startWithPhoto, previewResult, stop, position, seek,
+  setBound, play, sync, ready, focusPoint, pick, submit, pay, poll, restore,
+  selectResult, failed, recover, locate, selectMode
+} = new VideoController();
+defineExpose({ clear, restore, startWithPhoto, selectMode });
 </script>
 <template>
   <div class="videoGrid">
     <section class="box videos">
       <div class="row">
-        <label class="primary"
-          ><Upload />选择视频<input
+        <h2 class="step">
+          <i>1</i>{{ transfer ? "选择动作视频" : "选择原视频" }}
+        </h2>
+        <label class="btn push"
+          ><Upload />{{ base ? "更换视频" : "上传视频"
+          }}<input
+            id="clip-upload"
+            :disabled="addingRefs || !!busy"
             type="file"
             hidden
             accept="video/mp4,video/webm,video/quicktime"
             @change="pick($event, true)" /></label
         ><small>MP4 / MOV / WebM · 最大 100 MiB</small>
       </div>
-      <div v-if="base" class="row">
+      <div v-if="base?.ms" class="row">
         <img class="poster" v-if="poster" :src="poster" /><small>{{
           stampInfo(base)
         }}</small>
       </div>
       <div class="movies" :class="{ split: !!output }" v-if="base">
-        <div
-          v-for="(file, i) in output ? [base.id, output.result] : [base.id]"
-          :key="file"
-          @click="
-            focus =
-              ($event.offsetX / ($event.currentTarget as any).clientWidth) *
-                100 +
-              '% ' +
-              ($event.offsetY / ($event.currentTarget as any).clientHeight) *
-                100 +
-              '%'
-          "
-        >
-          <video
-            v-if="!i"
-            :style="{
-              transform: 'scale(' + zoom + ')',
-              transformOrigin: focus,
-            }"
-            :src="url(file)"
-            playsinline
-            muted
-            @error="failed"
-            @loadeddata="
-              a = $event.target as HTMLVideoElement;
-              meta();
-            "
-            @ended="stop"
-            @timeupdate="sync"
-          ></video>
-          <video
-            v-else
-            :src="url(file)"
-            :style="{
-              transform: 'scale(' + zoom + ')',
-              transformOrigin: focus,
-            }"
-            playsinline
-            muted
-            @error="failed"
-            @loadeddata="
-              b = $event.target as HTMLVideoElement;
-              seek(p.start);
-            "
-          ></video>
-          <span>{{ i ? "结果" : "原片" }}</span>
+        <div @click="focusPoint">
+          <video ref="a" :key="base.id" :src="url(base.id)" :style="movieStyle"
+            playsinline muted @error="failed" @loadeddata="ready" @ended="sync" @timeupdate="sync" />
+          <span>原片</span>
+        </div>
+        <div v-if="output" @click="focusPoint">
+          <video ref="b" :key="output.result" :src="url(output.result)" :style="movieStyle"
+            playsinline muted @error="failed" @loadeddata="ready" @ended="sync" @timeupdate="sync" />
+          <span>结果</span>
         </div>
       </div>
-      <div v-else class="empty">
-        <img v-if="s.ready" src="/icon.svg" />先选一段你有权使用的视频
-      </div>
+      <label v-else for="clip-upload" class="empty clip-pick">
+        <Scissors /><b>{{
+          transfer ? "上传一段想模仿的动作" : "上传一段想换人的视频"
+        }}</b>
+        <span>{{
+          transfer
+            ? "尽量选全身入镜、动作清楚的片段"
+            : "尽量选单人出镜、脸部清楚的片段"
+        }}</span>
+      </label>
       <template v-if="base">
         <div class="row controls">
           <button
@@ -363,10 +70,10 @@ defineExpose({ clear, restore, setOverlay });
             @click="seek(Math.max(0, tick - 1 / (info.fps || 24)))"
           >
             <StepBack /></button
-          ><button @click="play"><Pause v-if="playing" /><Play v-else /></button
+          ><button :aria-label="playing ? '暂停' : '播放'" @click="play"><Pause v-if="playing" /><Play v-else /></button
           ><button
             title="下一帧"
-            @click="seek(Math.min(info.ms / 1000, tick + 1 / (info.fps || 24)))"
+            @click="seek(Math.min(duration, tick + 1 / (info.fps || 24)))"
           >
             <StepForward />
           </button>
@@ -379,13 +86,16 @@ defineExpose({ clear, restore, setOverlay });
               {{ n }}× 放大
             </option></select
           ><small>点击画面定位</small>
+          <button v-if="output" class="primary push" @click="previewResult">
+            <Play />播放结果
+          </button>
         </div>
         <div class="row">
           {{ tick.toFixed(2) }} s<input
             aria-label="播放位置"
             type="range"
             min="0"
-            :max="info.ms / 1000"
+            :max="duration"
             step=".01"
             :value="tick"
             @input="seek(+($event.target as any).value)"
@@ -395,80 +105,54 @@ defineExpose({ clear, restore, setOverlay });
           {{ k === "start" ? "起点" : "终点"
           }}<input
             type="range"
-            :max="info.ms / 1000"
+            :max="duration"
             min="0"
             step=".01"
-            v-model.number="p[k]"
-            @input="seek(p[k])"
+            :aria-label="k === 'start' ? '片段起点' : '片段终点'"
+            :value="p[k]"
+            @input="setBound(k, $event)"
           /><input
             class="short"
             type="number"
             min="0"
             step=".01"
-            v-model.number="p[k]"
-            @change="seek(p[k])"
+            :max="duration"
+            :aria-label="k === 'start' ? '起点秒数' : '终点秒数'"
+            :value="p[k]"
+            @change="setBound(k, $event)"
           />
         </div>
         <div class="row">
           <small
             >已选 {{ (p.end - p.start).toFixed(2) }} 秒 ·
             {{ result ? "结果" : "原片" }}</small
-          ><button class="btn" @click="annotate">叠字 / 贴纸</button
           ><button class="btn" v-if="output" @click="selectResult">
-            {{ result ? "切回原片" : "编辑结果" }}</button
-          ><button v-if="overlay" @click="overlay = ''">移除叠加层</button>
+            {{ result ? "切回原片" : "截取结果" }}</button
+          >
         </div>
-        <details>
-          <summary>裁剪画面 · 比例</summary>
-          <div class="row" v-for="(label, i) in ['左', '上', '宽', '高']">
-            {{ label
-            }}<input
-              type="range"
-              min="0"
-              max="1"
-              step=".01"
-              v-model.number="p.crop[i]"
-            />{{ Math.round(p.crop[i] * 100) }}%
-          </div>
-        </details>
+        <CropPreview v-model="p.crop" :video="master" :playing="playing" :result="result"
+          :visible="s.tab === 'studio' && ['视频换角色','动作跟拍'].includes(s.tool)" @play="play" />
       </template>
       <div class="job" v-if="active">
-        <b>{{ active.params.mode.toUpperCase() }} · {{ active.state }}</b
+        <b
+          >{{ s.modes?.[active.params.mode]?.label || active.params.mode.toUpperCase() }} ·
+          {{ active.state }}</b
         ><small>请求号 {{ active.id }}<br />{{ active.remote || "" }}</small
         ><small v-if="!['完成', '失败'].includes(active.state)"
           >已等待
           {{ Math.max(0, Math.floor(clock - active.created)) }} 秒</small
         >
-        <template v-if="active.price?.provider"
+        <template v-if="s.modes?.[active.params.mode]"
           ><small
-            >最近查询 {{ stamp(active.last) }} ·
-            {{
-              active.price.actual != null
-                ? "本次实际消耗 " + active.price.actual + " 积分"
-                : "估算 " + active.price.credits + " 积分，实际结算未提供"
-            }}</small
+            >最近查询 {{ stamp(active.last) }}</small
           ><small v-if="active.state === '取回视频'"
             >视频已生成，正在取回原文件。</small
           >
-          <small
-            v-else-if="
-              active.params.mode === 'remix' &&
-              ['排队', '生成中'].includes(active.state)
-            "
-            >{{ active.details?.stage || "服务商未提供" }} ·
-            {{
-              active.details?.progress != null
-                ? active.details.progress + "%"
-                : "服务商未提供"
-            }}</small
-          ><small v-else-if="active.state === '排队' && !active.readyAt"
-            >排位 {{ active.details?.queue_position ?? "服务商未提供" }} ·
-            预计等待（秒）
-            {{
-              active.details?.estimated_wait_seconds ?? "服务商未提供"
-            }}</small
-          ></template
-        >
+        </template>
+        <details v-if="active.usedPolish">
+          <summary>采用的润色稿</summary>
+          <p>{{ active.suggestion.prompt }}</p>
+        </details>
         <p v-if="active.error">{{ active.error }}</p>
         <button v-if="active.state === '待恢复'" @click="recover" class="btn">
           继续查询
@@ -495,45 +179,61 @@ defineExpose({ clear, restore, setOverlay });
             >
               <Download />下载
               {{ active.resultInfo.format.toUpperCase() }}</button
-            ><button
-              class="btn"
-              v-if="active.resultInfo.format === 'gif'"
-              @click="emit('gif', { ...active.resultInfo, id: active.result })"
             >
-              回工坊配字
-            </button>
           </div>
         </template>
       </div>
     </section>
     <aside class="box props">
-      <h3>替换视频中的人物</h3>
-      <select v-model="p.mode" :disabled="result">
-        <option v-for="(x, k) in s.modes" :value="k">{{ x[3] }}</option>
-        <option value="gif">仅截取动图 · 免费</option>
-        <option value="mp4">裁剪 MP4 · 免费</option>
-      </select>
-      <template v-if="paid"
-        ><small
-          >Viggle · {{ s.modes?.[p.mode]?.[0] }}–{{ s.modes?.[p.mode]?.[1] }} 秒
-          · 每秒 {{ s.modes?.[p.mode]?.[2] }} 积分</small
-        >
-        <label class="btn"
-          ><Upload />上传一个角色<input
+      <template v-if="paid">
+        <h2 class="step">
+          <i>2</i>{{ transfer ? "谁来跟着动？" : "换成谁？" }}
+        </h2>
+        <label class="role-pick">
+          <img v-if="character" :src="url(character.id)" alt="角色图" />
+          <span><Upload />{{ character ? "更换角色图" : "上传角色图片" }}</span>
+          <small>PNG、JPG、WebP · 最大 20 MiB</small>
+          <input
             hidden
             type="file"
             accept="image/png,image/jpeg,image/webp"
-            @change="pick($event, false)" /></label
-        ><img class="poster" v-if="character" :src="url(character.id)" />
-        <textarea
-          v-if="p.mode === 'agent'"
-          v-model="p.prompt"
-          placeholder="描述要替换的人，以及要保留的背景、其他人物"
-        ></textarea
-        ><small v-else>本模式不指定目标人物，请尽量裁成单人镜头。</small>
-        <p>
-          拍摄建议：避免遮挡、快速转身、多人同框及体型差异过大。只上传有权使用的角色和视频。
-        </p>
+            :disabled="addingRefs || !!busy"
+            @change="pick($event, false)"
+          />
+        </label>
+        <ReferenceImages v-if="character && s.motion?.maxReferences"
+          :key="character.id" :primary="character.id" :disabled="!!busy"
+          v-model="references" v-model:uploading="addingRefs" />
+        <b>{{
+          transfer
+            ? "让图片里的角色跟着视频做动作"
+            : "替换视频主角，尽量保留原场景"
+        }}</b>
+        <small
+          >{{
+            transfer
+              ? "保留图片中的外形、画风和环境，动作和表情跟随原片。"
+              : "参考视频中的镜头、动作和背景，角色外观取自图片。"
+          }}
+          多人或遮挡可能影响结果。</small
+        >
+        <label class="direction"
+          >{{ transfer ? "动作要求" : "换人要求" }}<small> · 可选</small>
+          <textarea
+            v-model="p.prompt"
+            rows="3"
+            maxlength="800"
+            :placeholder="
+              transfer
+                ? '例如，跟着视频里的舞步跳，保留图片背景'
+                : '例如，只替换左边穿白衣的人，保留其他人和背景'
+            "
+          />
+        </label>
+        <small
+          >选取 4–15 秒的视频片段，输出分辨率为 768P。</small
+        >
+        <PolishOptions v-if="s.configured?.AGDR" v-model="polishScope" video :disabled="!!busy" :count="references.length" />
       </template>
       <template v-else-if="p.mode === 'gif'"
         ><div class="row">
@@ -569,9 +269,21 @@ defineExpose({ clear, restore, setOverlay });
           MB</label
         ><small>按原比例输出，完成后按实测体积给出建议。</small>
       </template>
-      <button class="primary" @click="submit" :disabled="!base || !!busy">
-        {{ busy || (paid ? "裁剪并预估费用" : "本地编码") }}
+      <button class="primary" @click="submit" :disabled="!base || !!busy || addingRefs">
+        {{
+          busy ||
+          (paid
+            ? scope === "off" ? "核对生成内容" : scope === "timeline" ? "按原片润色并预览" : "润色并预览指令"
+            : "本地编码")
+        }}
       </button>
+      <select v-model="p.mode" aria-label="输出方式">
+        <option :value="flow" :disabled="result">
+          {{ label }}
+        </option>
+        <option value="gif">仅截取动图</option>
+        <option value="mp4">裁剪 MP4</option>
+      </select>
       <h3>历史版本</h3>
       <button class="btn" @click="poll(true)"><RefreshCw />刷新任务</button>
       <div class="row">
@@ -586,14 +298,22 @@ defineExpose({ clear, restore, setOverlay });
         @click="restore(x)"
         class="tag"
       >
-        {{ x.params.mode }} · {{ x.state }} · {{ stamp(x.ts) }}
+        {{ s.modes?.[x.params.mode]?.label || x.params.mode.toUpperCase() }} · {{ x.state }} ·
+        {{ stamp(x.ts) }}
       </button>
     </aside>
+    <dialog v-if="output" ref="fullPlayer" class="pop result-player" aria-label="播放生成结果"
+      @click.self="fullPlayer?.close()" @close="fullVideo?.pause()">
+      <div class="row">
+        <strong>生成结果</strong>
+        <button class="push" aria-label="关闭播放" @click="fullPlayer?.close()"><X /></button>
+      </div>
+      <video ref="fullVideo" controls playsinline preload="none" :src="url(output.result)" @error="failed" />
+    </dialog>
     <div class="veil" v-if="quote">
-      <div class="pop signin">
+      <div class="pop signin video-confirm">
         <button class="cross" @click="quote = null"><X /></button>
-        <h2>确认付费生成</h2>
-        <p>Viggle · {{ quote.price.label }}</p>
+        <h2>确认{{ label }}</h2>
         <div class="row">
           <img class="poster" :src="url(quote.params.character)" /><video
             style="max-height: 126px"
@@ -602,15 +322,121 @@ defineExpose({ clear, restore, setOverlay });
           ></video>
         </div>
         <p>
-          将上传角色图 character.{{ quote.params.ext }} 和裁剪后视频
-          clip.mp4（{{ quote.price.seconds }} 秒）
+          使用角色图片和 {{
+            quote.params.clipSeconds
+          }}
+          秒视频片段，生成 {{ quote.params.seconds }} 秒视频
+          · {{ quote.params.aspect_ratio }} · 768P
         </p>
-        <b>预估 {{ quote.price.credits }} 积分 · US$ {{ quote.price.usd }}</b
-        ><small>最终结算由服务商决定。确认后会向外部发送这两个文件。</small
-        ><button class="primary" @click="pay" :disabled="!!busy">
-          已获授权，确认付费
+        <PromptReview :quote="quote" v-model="usePolish" :disabled="!!busy"
+          @update:model-value="consent = false" />
+        <label
+          ><input type="checkbox" v-model="consent" />
+          我有权使用以上素材，同意将素材和指令发送给外部生成服务。</label
+        >
+        <button class="primary" @click="pay" :disabled="!!busy || !consent">
+          确认生成
         </button>
+        <button :disabled="!!busy" @click="quote = null">取消</button>
       </div>
     </div>
   </div>
 </template>
+<style scoped>
+.result-player { position: fixed; inset: 0; margin: auto; padding: 16px; max-width: 94vw; }
+.result-player::backdrop { background: #181612c9; }
+.result-player video { display: block; width: 100%; max-height: 72dvh; margin-top: 12px; border-radius: 12px; background: #111; }
+.controls .primary { padding: 7px 12px; font-size: 14px; }
+.step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 19px;
+}
+.step i,
+.clip-pick > svg {
+  font: 800 16px/1 sans-serif;
+  background: var(--sun);
+  display: grid;
+  place-items: center;
+  border: 1.6px solid var(--ink);
+  box-shadow: 2px 2px var(--ink);
+  width: 30px;
+  height: 30px;
+  border-radius: 11px;
+  transform: rotate(-6deg);
+}
+.clip-pick {
+  height: clamp(245px, 46vh, 530px);
+  cursor: pointer;
+  border-radius: 16px;
+  background:
+    radial-gradient(#dcd4c6 0.88px, transparent 1px) 0 0/16px 16px,
+    #f8f6ed;
+}
+.clip-pick > svg {
+  width: 60px;
+  height: 60px;
+  border-radius: 17px;
+  padding: 13px;
+  margin-bottom: 6px;
+}
+.clip-pick b {
+  font-size: 17px;
+}
+.role-pick {
+  border: 1.5px dashed #c4b896;
+  border-radius: 15px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  padding: 18px;
+  background: var(--cream);
+}
+.role-pick img {
+  max-height: 160px;
+}
+.role-pick span {
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.role-pick:hover,
+.clip-pick:hover {
+  background-color: #fff5c7;
+}
+.videos .row > label.btn {
+  padding: 9px 13px;
+}
+.props label.direction {
+  display: block;
+  font-weight: 700;
+}
+.direction textarea {
+  display: block;
+  width: 100%;
+  font-weight: 400;
+  margin-top: 8px;
+}
+.video-confirm {
+  max-width: 490px;
+  text-align: left;
+}
+.video-confirm video,
+.video-confirm .poster {
+  width: 45%;
+  max-width: 45%;
+  height: 116px;
+}
+@media (max-width: 540px) {
+  .step {
+    font-size: 16px;
+  }
+  .clip-pick {
+    height: 215px;
+  }
+}
+</style>

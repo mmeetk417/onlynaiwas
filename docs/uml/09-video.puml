@@ -1,0 +1,89 @@
+@startuml
+skinparam dpi 238
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam titleFontSize 21
+skinparam titleFontColor #15364A
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam ArrowColor #36586D
+skinparam ArrowFontColor #213F53
+skinparam classBackgroundColor #F0F7FB
+skinparam classHeaderBackgroundColor #CDEAE7
+skinparam classBorderColor #36586D
+skinparam classAttributeIconSize 0
+skinparam classFontStyle bold
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageBorderColor #A2BBC9
+skinparam usecaseBackgroundColor #EFF8F7
+skinparam usecaseBorderColor #34766E
+skinparam actorBorderColor #26475B
+skinparam rectangleBorderColor #839FAE
+skinparam participantBackgroundColor #DDF3EE
+skinparam participantBorderColor #356269
+skinparam sequenceLifeLineBorderColor #5C798A
+skinparam sequenceGroupBackgroundColor #EAF3F7
+skinparam sequenceGroupBorderColor #7494A3
+skinparam sequenceMessageAlign center
+skinparam sequenceParticipantFontStyle bold
+skinparam defaultTextAlignment center
+hide footbox
+title Only奶娃s    /    顺序图 · 视频换人与动作跟拍的确认流程
+
+autonumber
+
+actor "获授权用户" as User
+participant "页面 : VideoController" as UI
+participant "客户端 : StudioClient" as Client
+participant "app.main" as API
+participant "服务 : CreationService" as Service
+participant "jobs : Jobs" as Jobs
+participant "编码器 : Encode" as Codec
+participant "polisher : QuotePolisher" as Polish
+User -> UI : 选择片段、角色图及动作要求
+UI -> Client : api("jobs", d)
+Client -> API : POST /api/jobs
+API -> Service : prepare(d)
+Service -> Jobs : prepare(db, owner, 参数)
+activate Jobs
+Jobs -> Codec : validate(db, user, p)
+Jobs -> Jobs : 检查授权与角色素材
+Jobs -> Codec : run(db, user, p, True)
+Codec --> Jobs : MP4 片段
+Jobs -> Jobs : 记录素材摘要、指令及价格
+Jobs --> Service : 待确认记录
+deactivate Jobs
+Service --> API : quote
+API --> Client : quote
+Client --> UI : quote
+opt 开启润色并同意请求
+ UI -> Client : polishQuote(quote, scope)
+ Client -> API : POST /api/polish/{key}
+ API -> Service : polish_quote(key, d)
+ Service -> Polish : polish(db, owner, key, scope)
+ Polish --> Service : 建议或空值
+ Service --> API : 结果
+ API --> Client : 结果
+ Client --> UI : 展示建议或保留原文
+end
+alt 取消
+ User -> UI : 取消确认
+ UI -> UI : 清除当前确认框
+else 勾选授权后确认
+ User -> UI : 确认生成
+ UI -> Client : api("confirm/" + id, confirmation(...))
+ Client -> API : POST /api/confirm/{key}
+ API -> Service : confirm(key, d)
+ Service -> Jobs : confirm(db, owner, key, credits, rights, polished)
+ alt 已存在相同任务
+  Jobs --> Service : 原任务
+ else 首次有效确认
+  Jobs -> Jobs : 校验后记账并写入等待上传任务
+  Jobs --> Service : 新任务
+ end
+ Service --> API : job
+ API --> Client : job
+ Client --> UI : job
+ UI -> UI : poll(true)
+end
+@enduml

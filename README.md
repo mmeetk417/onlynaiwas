@@ -1,18 +1,46 @@
-# Only奶娃s 1.0
+# Only奶娃s 1.1.0
 
-私网服务。Windows 目录是源码主副本。网页和安装版共用 mobman 的 MySQL、素材目录、任务和用户存储。无需 Vite 常驻。
+网页和 Windows 客户端共用 3080 上的账号、MySQL、素材、作品与任务。Windows 工作区保留源码，无需常驻 Vite。公网入口在域名、证书和 Cloudflare Tunnel 全部生效后可用，见[官网接入与验证](docs/官网接入.md)。
 
 ## 使用
 
-- Windows 双击 `打开网页.cmd`。浏览器用 [本机入口](http://127.0.0.1:18080/)，[下载客户端](http://127.0.0.1:18080/download/OnlyNaiwas-1.0.0-x64.exe)。只在本机回环地址转发到 [3080 私网地址](http://100.124.27.124:8080/)。退出转发用 `关闭网页转发.cmd`。Windows 重启后重新打开脚本。
-- 依赖 Tailscale 已连接、Windows OpenSSH 已信任并能通过密钥登录 mobman。客户端读取打包页面，默认走 Tailscale 直连，齿轮中可改为本机转发入口。安装包未签名。只用于可信私网，不配置公网转发。手机需同一受信 Tailscale 网络，部分浏览器的动画解码仅在安全上下文可用。
-- [编辑图片](http://127.0.0.1:18080/#edit) 可以拖拽底图和图层，Ctrl+Z / Ctrl+Y 撤销重做，Delete 删除图层，Ctrl+S 存草稿。
-- [制作 GIF](http://127.0.0.1:18080/#gif) 选一张图片，写动作，例如“慢慢握拳，抬头看向镜头”。从编辑图片切过来会带入静态画布。点生成可核对首帧、描述、时长、比例和费用。只有已授权用户明确同意上传和费用后才会向 Viggle 发送。图库素材需要自行核实授权。生成后可下载原 MP4 或循环 GIF，也能回工坊配字。刷新后到最近的 AI 动图任务或创作历史中找回。取回或转码失败只恢复对应步骤，不重复提交。
-- 飘雪、星星闪烁、爱心上浮和镜头推进为免费整图特效，浏览器合成，图片与结果保存在私网服务。多张图拼接和已有动图的配字从逐帧编辑进入。
-- [替换视频人物](http://127.0.0.1:18080/#replace) 上传视频和有权使用的角色图，先选片段，再预估费用。也可以免费截取 GIF 或 MP4。
-- 原件来自 [NaiwaHub 归档](https://github.com/fisher-byte/NaiwaHub) 和[角色透明 PNG](https://naiwahub.com/zh/assets/transparent-png)。遵守[使用条款](https://naiwahub.com/zh/terms)和各项署名。服务器保留 meta/RIGHTS.md、sources.json、LICENSES 和 data/receipts。仅私网查阅，编辑者自行确认授权。头像和贴纸从私网动态读取，安装包没有图库。图标为项目原创。
+- 官网启用后访问 [onlynaiwas.top](https://onlynaiwas.top/)，www 地址会跳转到主域名。访客无需安装 Tailscale。AI 功能沿用站内授权。
+- Windows x64 可使用[免安装版](https://onlynaiwas.top/download/OnlyNaiwas-1.1.0-portable-x64.exe)或[安装版](https://onlynaiwas.top/download/OnlyNaiwas-1.1.0-x64.exe)。两者未签名。1.0 用户需换用新版并重新登录。新版默认连接官网，齿轮菜单可切换到私网，也可点「恢复官网地址」并「保存并重连」。
+- 原私网可独立使用。管理员在 Windows 上连接 Tailscale 后双击 `打开网页.cmd` 启用[本机入口](http://127.0.0.1:18080/)，用 `关闭网页转发.cmd` 结束。脚本需要 OpenSSH 已信任 3080 并可通过密钥登录。也可直接访问 [3080 私网入口](http://100.124.27.124:8080/)。
+- 图库静态图片可选三种创作方式。已有动图可预览、收藏和下载。作品库保留成品预览、下载及历史草稿的首帧预览。
+- [图片动起来](http://127.0.0.1:18080/#gif) 选一张主图，写动作描述，选择时长并核对指令。生成后下载原 MP4 或循环 GIF，也能将动图保存到作品库。刷新后到最近的 AI 动图任务或创作历史中找回。取回或转码失败只恢复对应步骤。图库素材须自行核实授权。
+- [视频换人](http://127.0.0.1:18080/#replace) 上传原片和角色图，选取 4–15 秒片段，可指定替换谁和保留什么。默认替换主要人物，尽量保留原镜头、背景和动作。
+- 生成后点「播放结果」可单独看完整成片。对照播放按当前所选片段计时。展开「裁剪画面 · 实时预览」，左侧黄框标出保留区域，右侧同步显示裁剪后的画面与缩放前尺寸。默认裁剪原片，要裁成片请先点「截取结果」。
+- [动作跟拍](http://127.0.0.1:18080/#transfer) 上传动作视频和角色图，选取片段，可补充动作要求。优先保留图片外形与场景，参考视频动作和节奏。两种方式都可切换到免费截取 GIF 或 MP4。
+- 原件来自 [NaiwaHub 归档](https://github.com/fisher-byte/NaiwaHub) 和[角色透明 PNG](https://naiwahub.com/zh/assets/transparent-png)。遵守[使用条款](https://naiwahub.com/zh/terms)和各项署名。服务器保留 meta/RIGHTS.md、sources.json、LICENSES 和 data/receipts。公开分享前核对素材授权和署名要求。头像和角色模板从服务端动态读取，安装包没有图库。图标为项目原创。
 
-## 更新和运行
+## 右下角的奶娃助手
+
+点奶娃打开对话框，点示例可先填入问题，按 Enter 发送，Shift + Enter 换行。等待时奶娃循环托腮思考，收到回答后睁眼定格。收起对话不影响请求。点「新对话」、切换账号或刷新页面会清空对话。
+
+未登录、尚未授权或未配置 agdr 时可用本地帮助。已授权账号使用与润色相同的服务端密钥和 gpt-6.3-astra 轻度推理。每次发送可能消耗 agdr 额度，只发送问题、当前页面名称和最多 4 轮最近的 AI 问答，另附内置功能说明。不会自动附加图片、视频、表单或账号信息。本站不存储对话正文。全站对话次数按过去 24 小时独立计数，使用现有共享上限，不占用生成和润色次数。失败不会自动重发。
+
+可问「视频换人和动作跟拍有什么区别」「帮我搜开心的表情」「帮我给奶娃写一段挥手的动作描述」。点回答下方的快捷操作可跳转、搜索、切换裁剪输出方式或填入动作描述。不会自动提交生成、删除作品或修改账号。构建后在项目目录运行 `node tests/guide.cjs` 可离线验证交互和动画。
+
+## 角色参考图
+
+在三个视频生成入口选择主图后，点「从模板选」，先选角色，再勾选正面、侧面、背面，或直接点「全选三视图」。模板使用服务器已收录的透明 PNG 原图，只展示三张齐全的角色，排除奶龙。更换模板并确认后会替换旧模板，保留本地上传的参考图。两类参考图共计最多 8 张，每张不超过 20 MiB。更换角色主图会清空补充图，更换动作视频会保留它们。先核对确认窗口里的图片与指令，再提交生成。
+
+所有选中的图片按主图在前、补充图在后的顺序传入[视频生成接口](https://help.jeekmind.com/openapi-ref/v1/videos)的 `image_urls`。即使关闭润色也会传入。图片用途由指令说明，不能保证首帧像素或全程外观完全一致。视频裁剪不使用参考图。
+
+## AI 提示词润色
+
+「图片动起来」「视频换人」「动作跟拍」支持 agdr 的 `gpt-6.3-astra` 轻度推理。机主在服务器的 `~/.config/onlynaiwas/agdr_api_key` 写入密钥并设置权限 600，也可用 `AGDR_API_KEY_FILE` 指定其他私密文件。未配置时保留原流程。
+
+「图片动起来」默认选择「结合素材」。点击润色后，本站将描述、模式、时长、主图和所选参考图的缩略图（最长边 640 像素）发到 `https://sztu-agdr.site/v1/responses`。选择「仅用文字」可跳过图片，选择「关闭」则不请求 agdr。请确保素材有权发给相应服务商。
+
+「视频换人」「动作跟拍」默认选择「原片优先」。服务器从已截取和裁剪的视频中按顺序选取最多 18 张截图，在画面变化处补取相邻画面。润色服务根据角色图和这些截图辨认目标与表情，不接收音频、完整视频或采样时间。「快速润色」使用三张截图。两种模式均只请求一次。
+
+「原片优先」保留用户原话，只补充目标身份和一处清晰的表情细节。不把采样时刻转成动作时间表。没有可靠细节时直接使用基础指令和原话。确认时可查看完整指令或改用原文。生成服务使用所选连续视频片段、角色图和已确认的指令，动作节奏以原片为准，用户明确要求的改动除外。生成时长按整秒向上取整，不能保证逐帧同步。
+
+润色和技灵生成分别计费。润色可能消耗机主的 agdr 额度，即使取消生成也可能产生费用。只允许已授权账号使用，每个报价最多请求一次。润色和生成均无个人配额。全站过去 24 小时的润色次数受共享上限限制，和视频生成分开累计。润色失败或超时保留原文，不自动重发。可在确认窗口核对最终指令并切换原文，只有单独确认后才提交给技灵。视频裁剪和恢复任务不会触发润色。
+
+## 私网和共用后端的更新与运行
 
 Windows 在项目根目录用 PowerShell 7.4 以上执行。构建用 Node 24、npm 11 和 package-lock.json。用打开脚本可独立于仓库构建环境访问已部署页面。
 
@@ -23,7 +51,7 @@ Windows 在项目根目录用 PowerShell 7.4 以上执行。构建用 Node 24、
 .\ops\tunnel.ps1 -Stop
 ```
 
-只更新网页和 Python 可省略 -Package。首次安装依赖或变更系统服务用 `-Setup -Package`。脚本使用严格验证的 SSH，只发送列出的源码、测试、前端构建和安装包。不推送 Git、图库或数据库。服务代码在 ~/apps/onlynaiwas，当前机器没有 Docker，实际用 systemd 用户单元、解包的 Ubuntu MySQL 和 Nginx、Python 3.10 独立环境、imageio-ffmpeg。服务跟随 mobman 用户管理器启动，未打开系统 linger。服务器重启后需有 mobman 用户会话。Nginx 只监听 Tailscale，数据库和 API 仅 Unix 套接字。系统 Nginx 编译时默认错误日志路径不可写，启动阶段可能有一次提示，配置启用后写到 stderr。
+只更新网页和 Python 可省略 -Package。首次安装依赖或变更系统服务用 `-Setup -Package`。脚本使用严格验证的 SSH，只发送列出的源码、测试、前端构建和安装包。不推送 Git、图库或数据库。服务代码在 ~/apps/onlynaiwas，当前机器没有 Docker，实际用 systemd 用户单元、解包的 Ubuntu MySQL 和 Nginx、Python 3.10 独立环境、imageio-ffmpeg。服务跟随 mobman 用户管理器启动，未打开系统 linger。服务器重启后需有 mobman 用户会话。私网 Nginx 只监听 Tailscale，数据库和 API 仅 Unix 套接字。系统 Nginx 编译时默认错误日志路径不可写，启动阶段可能有一次提示，配置启用后写到 stderr。
 
 在 mobman 的 SSH 终端执行以下命令。
 
@@ -52,22 +80,28 @@ runtime/bin/python -m app.sync on stableID
 
 同步会排除 qiubiaoqing.com 及其子域，并在 meta/excluded-qiubiaoqing.json 中记录被排除的 stableID 和 SHA-256。迁移旧库存时先运行 `runtime/bin/python -m app.retire` 查看影响。核对无误后用 `runtime/bin/python -m app.retire --apply` 移除公共原件和缩略图，已存作品引用的图层会转到所属账户的私有文件中。迁移后执行 `bash ops/start.sh` 并刷新客户端。请在备份恢复时保留排除清单。
 
+## 小奶娃图库
+
+「小奶娃」和「小奶蛙」都可查询同一分类，接口保留原角色名「小奶蛙」。按 [小奶蛙图鉴](https://naiwahub.com/zh/series/little-naiwa) 核对的旧图在 `app/agent.py` 中按编号归类，沿用原文件和收藏。新增的 29 份素材来自公开页面中的 WebP 展示文件，含 27 份动画，使用「其他动图」筛选。来源页、媒体地址和抽查记录保存在服务器 `data/receipts` 中，批次名为 `little-naiwa-reviewed`。保留数据目录备份才能恢复本批素材，旧版 Git 归档不含这批文件。
+
+已下架的角色由 `app/sync.py` 在同步和读取时排除。人工核查发现含水印的旧图和包含该角色的群像在 `app/agent.py` 中隐藏。
+
 ## 共享服务
 
-单图动作使用 [Viggle H3 首帧模式](https://docs.viggle.ai/v1/video/first-frame-to-video)，与换人共用服务器 Viggle 配置及账户限额。app/video.py 中的 MOTION 采用 high、768p、enhance=false，每秒 1 积分，可选 5、8、10、15 秒。收费以[官方定价](https://docs.viggle.ai/v1/pricing)为准。原视频取回后以 FFmpeg 本地转换为长边至多 480 像素、12 fps 的循环 GIF。
+三个入口统一使用[技灵视频接口](https://help.jeekmind.com/openapi-ref/v1/videos)的 me-MiniMax-H3，768p。图生视频可选 5、8、10、15 秒，取回 MP4 后通过 FFmpeg 转成长边至多 480 像素、12 fps 的循环 GIF。换人与跟拍使用图、视频联合参考，分别注入不同指令。模型可能改变背景或动作，建议选清晰单人镜头。提交前可查看完整指令。
 
-服务器私密目录 `~/.config/onlynaiwas` 权限 700，各文件 600。Viggle 使用 viggle 文件或 VIGGLE_API_KEY_FILE，DPAPI 转移脚本仅需在首次设置或换钥时由原 Windows 账号运行 `.\ops\rotate.ps1`。DeepSeek 和生图分别从 deepseek_api_key 和 image_api_key 读取。可在服务器私密 settings 中按 .env.example 设置文件路径和模型。更改后 `systemctl --user restart onlynaiwas-api`。不要把真实密钥写进仓库或浏览器。
+服务器私密目录 `~/.config/onlynaiwas` 权限 700，技灵密钥文件 `jeekmind_api_key` 权限 600，仅放令牌本身。可用 JEEKMIND_API_KEY_FILE 指定其他受限文件，更改后 `systemctl --user restart onlynaiwas-api`。请勿把密钥放入仓库、浏览器、命令行或安装包。旧版 rotate.ps1 仅适用于旧服务，切勿用它配置技灵。配字保留本地规则。
 
-只有机主可以授权。先在网页注册，机主可在已有 SSH 权限的 Windows 电脑上双击「管理AI授权.cmd」，输入登录账号和每日积分上限，核对后输入 YES。输入 0 可撤销。脚本不读取 Viggle 密钥。也可在服务器终端使用下列命令，将示例账号替换为登录名。限额按北京时间日期累计，Viggle 以预留积分计，其他外部请求每次占一单位，共享同一上限。这是防止超用的内部预算，非账单。失败和状态不明时不自动退回内部额度。
+只有机主可以授权。网页注册后，在有 SSH 权限的 Windows 电脑双击「管理AI授权.cmd」，输入登录账号，选择 1 开通或 0 撤销，核对后输入 YES。也可在服务器终端使用下列命令。原先每日限额大于零的账号自动保留授权，零限额账号保持未授权。全站生成用量按北京时间每日累计，片段时长向上取整。个人历史用量不再参与判断。内部用量独立于服务商账单，失败和状态不明时不自动退回。
 
 ```bash
 cd ~/apps/onlynaiwas
-runtime/bin/python -m app.db allow '你的登录名' 50
+runtime/bin/python -m app.db allow '你的登录名'
 runtime/bin/python -m app.db revoke '你的登录名'
 runtime/bin/python -m app.db global 300
 ```
 
-[Remix](https://docs.viggle.ai/v1/video/video-remix) 和 [Remake](https://docs.viggle.ai/v1/video/remake) 的价格与边界在 app/video.py 的 MODES 和 cost 中。费率变更时先停授权并按[定价](https://docs.viggle.ai/v1/pricing)核对。提交状态未知时保留请求号，找服务商核实，严禁盲目重发。待恢复任务只查原 ID。下载仅允许 Viggle 的 HTTPS 子域及已核验的专用 R2 主机下带签名的 /outputs/ MP4 地址。禁止重定向，不向 CDN 传鉴权头。更换存储主机时先核对原任务返回的地址，再更新 Viggle.outputs_host。配置[DeepSeek](https://api-docs.deepseek.com/guides/json_mode/)及[生图](https://developers.openai.com/api/reference/resources/images/methods/generate/)前核对模型可用性与计费。
+按[官方定价](https://www.jeekmind.com/price/)暂估 768P 每秒 0.16 元。费率及模型参数集中在 app/jeekmind.py。费率有变时先暂停授权并更新 rateFen。只有确认费用和素材使用权后才上传。任务状态未知时保留请求号，请联系服务商核实。待恢复任务只查原 ID。结果仅从 JeekMind.result_hosts 中已核实的 HTTPS 主机下载，禁止重定向，鉴权头只发往技灵 API。若服务商更换下载域名，先核实来源再调整白名单并继续查询原任务。
 
 ## 存储和备份
 
@@ -75,7 +109,7 @@ Windows 预算 18 GB，服务端写入预算 70 GB，素材 30 GB，十进制计
 
 在服务器用 `bash ops/backup.sh` 暂停本项目 API 并建立一份带库表、素材和缩略图的私有 tar，完成后自动重启。不含密钥。先暂停同步，备份计入额度且不滚动覆盖。恢复时在另一个已核算容量的空目录检查并解包，确认原数据已经妥善保留，再停本项目 API、同步器和网页。用空的同版本项目库运行 `bin/usr/bin/mysql --defaults-file="$HOME/.config/onlynaiwas/admin.cnf" -S "$PWD/run/mysql.sock" naiwa < /path/to/naiwa.sql`，还原 data 下的 private、receipts、originals、thumb 以及 meta，执行 bash ops/start.sh。不要直接覆盖线上目录。
 
-compose.yaml 是替代方案，当前没有执行。只在独立空部署中使用，先准备 dbpass、mysql 和 viggle 私密文件、dist、release、meta、reservations、data/tmp，确认没有同端口实例；执行 `docker compose -p onlynaiwas up -d --build`。MySQL 用独立命名卷，媒体用持久化挂载。不能把当前 systemd 版的 MySQL 数据目录直接当成新库；迁移用逻辑备份。Compose 版要另计镜像和卷并确保总预算。
+compose.yaml 是替代方案，当前没有执行。只在独立空部署中使用，先准备 dbpass、mysql 和 jeekmind_api_key 私密文件、dist、release、meta、reservations、data/tmp，确认没有同端口实例；执行 `docker compose -p onlynaiwas up -d --build`。MySQL 用独立命名卷，媒体用持久化挂载。不能把当前 systemd 版的 MySQL 数据目录直接当成新库；迁移用逻辑备份。Compose 版要另计镜像和卷并确保总预算。
 
 ## 测试
 
