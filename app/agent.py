@@ -102,6 +102,52 @@ class Catalog:
         self.stamp = None
         self.lock = threading.Lock()
         self.intent = Intent()
+        self.visibility = META / "gallery-hidden.json"
+        self._visibility_stamp = False
+        self._all = {}
+
+    def hidden(self):
+        try:
+            return set(json.loads(self.visibility.read_text(encoding="utf-8")))
+        except FileNotFoundError:
+            return set()
+
+    @property
+    def rows(self):
+        # Recheck even on direct media access, including across workers.
+        with self.lock:
+            try:
+                stat = self.visibility.stat()
+                stamp = (stat.st_mtime_ns, stat.st_ino)
+            except FileNotFoundError:
+                stamp = None
+            if self._visibility_stamp != stamp:
+                hidden = self.hidden()
+                self._published = {k: x for k, x in self._all.items() if k not in hidden}
+                self._visibility_stamp = stamp
+            return self._published
+
+    @rows.setter
+    def rows(self, data):
+        self._all = data
+        self._visibility_stamp = False
+
+    def managed(self):
+        self.reload()
+        return {k: x for k, x in self._all.items() if not x["ui"]}
+
+    def publish(self, key, public):
+        # Preserve receipts and exclusions. UI and retired assets stay out.
+        with lock(META / "gallery.lock"):
+            check(key in self.managed(), "素材不存在", 404)
+            hidden = self.hidden()
+            if public:
+                hidden.discard(key)
+            else:
+                hidden.add(key)
+            tmp = self.visibility.with_suffix(".tmp")
+            tmp.write_text(json.dumps(sorted(hidden)), encoding="utf-8")
+            os.replace(tmp, self.visibility)
 
     def reload(self):
         from .sync import Exclusions

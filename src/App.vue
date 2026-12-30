@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Search, Download, Shuffle, Heart, Images, ArrowRight, SlidersHorizontal, ChevronLeft, ChevronRight, ChevronDown, X, WandSparkles, UserRound, Trash2, LogOut, RefreshCw, Eye, MonitorDown, Settings, Copy, Play } from "lucide-vue-next";
 import { state as s, desk, reload, url, thumb, art, download, favorite, liked, stamp, workLog } from "./state";
+import AdminPanel from "./AdminPanel.vue";
 import Studio from "./Studio.vue";
 import Guide from "./Guide.vue";
 import { AppController } from "./AppController";
@@ -22,7 +23,7 @@ const {
       <nav>
         <button :class="{ on: s.tab === 'home' }" @click="go('home')">
           <Images />奶娃表情包</button
-        ><button :class="{ on: s.tab === 'studio' }" @click="go('studio')">
+        ><button v-if="s.user?.daily" :class="{ on: s.tab === 'studio' }" @click="go('studio')">
           <WandSparkles />奶娃创意工坊
         </button>
       </nav>
@@ -160,14 +161,14 @@ const {
         <div class="caption">
           <button @click="show(x)">{{ x.title }}</button
           ><button
-            title="收藏"
+            v-if="s.user" title="收藏"
             :class="{ red: liked(x.id) }"
             @click="favorite(x)"
           >
             <Heart />
           </button>
         </div>
-        <button v-if="x.fmt === '静态图'" class="make" title="进入工坊" @click="chooseTool(x)">
+        <button v-if="s.user?.daily && x.fmt === '静态图'" class="make" title="进入工坊" @click="chooseTool(x)">
           <WandSparkles />
         </button>
       </article>
@@ -186,7 +187,7 @@ const {
     </button>
   </main>
   <Studio
-    v-show="s.tab === 'studio'"
+    v-if="s.user?.daily" v-show="s.tab === 'studio'"
     ref="studio"
     @library="go('me')"
   />
@@ -195,24 +196,25 @@ const {
       <img class="big" :src="thumb(s.user.avatar)" />
       <div>
         <h1>{{ s.user.nick }}</h1>
-        <small>{{ s.user.name }}</small>
+        <small>{{ s.user.name }} · {{ s.role === 'admin' ? '管理员' : s.user.daily ? '获授权用户' : '未开通创作权限' }}</small>
       </div>
       <button class="btn push" @click="enter('logout')"><LogOut />退出</button>
     </div>
     <div class="row tabs">
       <button
-        v-for="t in ['作品', '收藏', '创作历史', '账号管理']"
+        v-for="t in [...(s.role === 'admin' ? ['管理中心'] : []), '作品', '收藏', '创作历史', '账号管理']"
         :class="{ active: t === sub }"
         @click="sub = t"
       >
         {{ t }}</button
       ><button title="刷新" @click="reload"><RefreshCw /></button>
     </div>
+    <AdminPanel v-if="s.role === 'admin' && sub === '管理中心'" @changed="search()" />
     <div class="grid" v-if="sub === '收藏'">
       <article v-for="x in s.favs" class="card">
         <button @click="show(x, s.favs)"><img :src="thumb(x.id)" /></button>
         <div class="row">
-          <button v-if="x.fmt === '静态图'" @click="chooseTool(x)">进入工坊</button
+          <button v-if="s.user?.daily && x.fmt === '静态图'" @click="chooseTool(x)">进入工坊</button
           ><button v-else @click="download(x.id, x.ext)"><Download />下载</button
           ><button class="red push" @click="favorite(x)"><Heart /></button>
         </div>
@@ -238,7 +240,7 @@ const {
     </div>
     <div v-if="sub === '创作历史'">
       <div class="history row" v-for="x in s.jobs">
-        <button @click="job(x)">
+        <button :disabled="!s.user.daily" @click="job(x)">
           {{
             x.params.mode === "h3"
               ? "图片动起来 · " + x.params.prompt.slice(0, 18)
@@ -386,11 +388,11 @@ const {
           </button>
         </div>
         <div class="row">
-          <button v-if="modal.fmt === '静态图'" class="primary" @click="chooseTool(modal)">
+          <button v-if="s.user?.daily && modal.fmt === '静态图'" class="primary" @click="chooseTool(modal)">
             <WandSparkles />进入工坊</button
           ><button class="btn" @click="download(modal.id, modal.ext)">
-            <Download />原图</button
-          ><button :class="{ red: liked(modal.id) }" @click="favorite(modal)">
+            <Download />下载原图</button
+          ><button v-if="s.user" :class="{ red: liked(modal.id) }" @click="favorite(modal)">
             <Heart /></button
           ><button
             v-if="desk && !modal.ms"
@@ -429,8 +431,8 @@ const {
         /><input
           v-model="account.password"
           type="password"
-          minlength="8"
-          placeholder="密码，至少 8 位"
+          :minlength="s.login === 'register' ? 8 : 1"
+          :placeholder="s.login === 'register' ? '密码，至少 8 位' : '密码'"
           required
         /><small v-if="err">{{ err }}</small>
         <button class="primary" :disabled="spin">

@@ -139,7 +139,7 @@ class GalleryService:
         return FileResponse(
             DATA / "thumb" / (x["_key"] + ".webp"),
             media_type="image/webp",
-            headers={"Cache-Control": "private,max-age=1800"},
+            headers={"Cache-Control": "private,no-store"},
         )
 
     def serve(self, path, fmt, download):
@@ -160,6 +160,45 @@ class GalleryService:
     def orig(self, key: str, download: bool = False):
         x = self.catalog.one(key)
         return self.serve(SRC / x["_key"], x["ext"], download)
+
+
+def role(user):
+    if user.data.get("admin") is True:
+        return "admin"
+    return "creator" if ai_enabled(user) else "member"
+
+
+class AdminService(UserService):
+    def __init__(self, db, session):
+        super().__init__(db, session)
+        check(role(self.records.account(self.owner)) == "admin", "仅管理员可操作", 403)
+
+    def users(self):
+        return [
+            dict(name=u.data["name"], nick=u.data["nick"], enabled=ai_enabled(u))
+            for u in self.records.items("user") if role(u) != "admin"
+        ]
+
+    def grant(self, name, enabled):
+        key = "user-" + hid(name.strip().lower())
+        u = self.db.get(Row, key, with_for_update=True)
+        check(u and u.kind == "user" and role(u) != "admin", "账号不可操作", 404)
+        u.update(aiEnabled=enabled)
+        self.db.commit()
+        return {"enabled": enabled}
+
+    def assets(self, query, skip, hidden):
+        assets = catalog.managed()
+        off = catalog.hidden()
+        q = query.strip().casefold()
+        matches = [
+            dict(id=k, title=x["title"], public=k not in off)
+            for k, x in assets.items()
+            if (not hidden or k in off)
+            and (q in k.casefold() or q in x["title"].casefold() or q in x["_search"])
+        ]
+        matches.sort(key=lambda x: x["id"])
+        return dict(count=len(matches), list=matches[skip:skip + 24])
 
 
 class SessionService:
@@ -185,7 +224,7 @@ class SessionService:
         u = account(db, user)
         # Installed clients read "daily" as an access flag.
         data = {k: u.data.get(k) for k in ("name", "nick", "avatar")}
-        return {**data, "daily": ai_enabled(u)}
+        return {**data, "daily": ai_enabled(u), "role": role(u)}
 
     def auth(self, action: str, req: Request, res: Response, d: dict, db, s):
         rate(db, "account" + req.headers.get("x-real-ip", "local"), 24, 60)
@@ -211,7 +250,10 @@ class SessionService:
             check(catalog.one(d.get("avatar", ""))["ui"])
             u.update(nick=nick, avatar=d["avatar"])
         else:
-            check(8 <= len(password) <= 96, "密码需要 8 到 96 位")
+            if action == "login" and name == "admin":
+                check(1 <= len(password) <= 96, "账号或密码错误")
+            else:
+                check(8 <= len(password) <= 96, "密码需要 8 到 96 位")
             if action == "password":
                 u = account(db, s.owner)
                 verify(u, d.get("old", ""))
@@ -226,7 +268,7 @@ class SessionService:
                 key = "user-" + hid(name)
                 u = db.get(Row, key)
                 if action == "register":
-                    check(not u, "账号已存在", 409)
+                    check(name != "admin" and not u, "账号已存在", 409)
                     u = add(
                         db,
                         "user",
@@ -315,11 +357,12 @@ class FileService(UserService):
 class LibraryService(UserService):
     def library(self):
         self.records.account(self.owner)
+        rows = catalog.rows
         return dict(
             favs=[
-                catalog.public(catalog.rows[x.data["asset"]])
+                catalog.public(rows[x.data["asset"]])
                 for x in self.records.items("fav", self.owner)
-                if x.data["asset"] in catalog.rows
+                if x.data["asset"] in rows
             ],
             works=[x.public() for x in self.records.items("work", self.owner)],
         )

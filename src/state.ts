@@ -22,6 +22,7 @@ class StudioClient {
   readonly state = reactive<any>({
     tab: "home",
     user: null,
+    role: "guest",
     facets: {},
     stickers: [],
     templates: [],
@@ -69,9 +70,13 @@ class StudioClient {
     }
     if (r.status >= 500 && r.status !== 507) this.state.net = true;
     if (r.status === 401) {
-      this.state.user = null;
+      Object.assign(this.state, { user: null, role: "guest", jobs: [], works: [], favs: [], tab: "home" });
       this.state.login = "login";
-      await this.api("me");
+      Object.assign(this.state, await this.api("me"));
+    }
+    if (r.status === 403 && path !== "me") {
+      Object.assign(this.state, await this.api("me"));
+      if (!this.state.user?.daily && this.state.tab === "studio") this.state.tab = "home";
     }
     const data = await r.json().catch(() => ({}));
     if (!r.ok)
@@ -89,7 +94,7 @@ class StudioClient {
     Object.assign(this.state, await this.api("me"));
     if (this.state.user) Object.assign(this.state, await this.api("library"));
     else Object.assign(this.state, { favs: [], works: [] });
-    this.state.jobs = await this.api("jobs");
+    this.state.jobs = this.state.user ? await this.api("jobs") : [];
     this.state.net = false;
     this.state.ready = true;
   };

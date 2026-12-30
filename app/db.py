@@ -138,7 +138,7 @@ class Records:
         r.update(total=total)
 
     def require_ai(self, user):
-        check(ai_enabled(self.account(user)), "当前账号尚未开通 AI，请联系机主授权", 403)
+        check(ai_enabled(self.account(user)), "当前账号没有创作权限，请联系管理员授权", 403)
 
 
 # Preserve existing command line and application imports.

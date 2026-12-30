@@ -156,7 +156,7 @@ export class AppController {
     }[location.hash];
     if (!name) return;
     await this.go("studio");
-    await this.studio.value.chooseMode(name);
+    await this.studio.value?.chooseMode(name);
   };
 
   readonly guideAction = async ({ target, value }: GuideAction) => {
@@ -172,11 +172,15 @@ export class AppController {
       const tool = trim && s.tool === "动作跟拍" ? s.tool :
         target === "transfer" ? "动作跟拍" : target === "replace" || trim ? "视频换角色" : "GIF 制作";
       await this.go("studio");
-      await this.studio.value.openFromGuide(tool, target === "draft" ? value : "", trim);
+      await this.studio.value?.openFromGuide(tool, target === "draft" ? value : "", trim);
     }
   };
 
   readonly go = async (tab: string) => {
+    if (tab === "studio" && !s.user?.daily) {
+      notify("请登录已获创作权限的账号");
+      return;
+    }
     if (tab === "me" && !s.user) {
       need(() => this.go("me"));
       return;
@@ -236,7 +240,7 @@ export class AppController {
 
   readonly job = async (x: any) => {
     await this.go("studio");
-    this.studio.value.job(x);
+    this.studio.value?.job(x);
   };
 
   readonly close = () => {
@@ -263,12 +267,16 @@ export class AppController {
       this.account.password = this.account.old = "";
       s.login = "";
       if (action === "logout") {
-        this.studio.value.clear();
+        this.studio.value?.clear();
         s.tab = "home";
         this.sub.value = "作品";
       }
       await reload();
       if (s.user) Object.assign(this.account, s.user);
+      if (s.role === "admin" && action === "login") {
+        this.sub.value = "管理中心";
+        await this.go("me");
+      }
       const task = s.pending;
       s.pending = null;
       if (task) {
