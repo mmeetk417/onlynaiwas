@@ -55,7 +55,7 @@ services:
     networks: [frontend]
     depends_on:
       api: {condition: service_healthy}
-    ports: ["100.124.27.124:8080:8080"]
+    ports: ["127.0.0.1:18080:8080"]
     cpus: 0.5
     mem_limit: 192m
     volumes:

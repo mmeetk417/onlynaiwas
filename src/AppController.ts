@@ -254,7 +254,7 @@ export class AppController {
     try {
       await desk.setServer(this.server.value.trim());
     } catch {
-      this.err.value = "请使用杭州云服务器、官网或受信任的私网地址";
+      this.err.value = "请使用杭州云服务器、官网或本机地址 127.0.0.1";
     }
   };
 

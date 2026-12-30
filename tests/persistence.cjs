@@ -39,6 +39,6 @@ const {credentials,record}=require('./private.cjs').read()
     await page.locator('.tool-picker').getByRole('button',{name:'图片动起来'}).click()
     await page.locator('.motion-screen img').waitFor()
     assert.equal(await page.locator('.editor').count(),0)
-    console.log('Origin restricted to local tunnel. Session login, favorites, saved work, result and original download, studio passed.')
+    console.log('Origin restricted to localhost. Session login, favorites, saved work, result and original download, studio passed.')
   }finally{await browser.close()}
 })().catch(error=>{console.log(error.message.slice(0,350));process.exitCode=1})

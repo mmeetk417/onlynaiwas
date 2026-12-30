@@ -2,7 +2,7 @@
 
 用图片和视频制作表情包，支持导出 GIF 和 MP4。
 
-[在线使用](https://onlynaiwas.top/) · [下载 Windows 客户端](https://github.com/mmeetk417/onlynaiwas/releases/latest)
+[在线使用](https://47.98.170.34/) · [下载 Windows 客户端](https://github.com/mmeetk417/onlynaiwas/releases/latest)
 
 ## 主要功能
 

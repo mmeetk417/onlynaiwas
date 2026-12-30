@@ -1,4 +1,4 @@
-param([switch]$LocalOnly,[long]$Reserve=0)
+param([long]$Reserve=0)
 $ErrorActionPreference='Stop'
 $base=(Resolve-Path "$PSScriptRoot\..").Path
 $ErrorActionPreference='Stop'
@@ -33,12 +33,3 @@ $amount['windowsFree']=$disk.AvailableFreeSpace
 $amount['windowsBudgetLeft']=18000000000-$total
 $amount|ConvertTo-Json -Compress
 if($Reserve -lt 0 -or $total+$Reserve -gt 18000000000 -or $disk.AvailableFreeSpace -lt 5000000000+$Reserve){throw "Windows quota or free disk insufficient"}
-if(!$LocalOnly){
- $report=ssh -o StrictHostKeyChecking=yes -o BatchMode=yes mobman@100.124.27.124 'cd ~/apps/onlynaiwas && runtime/bin/python -m app.quota'
- if($LASTEXITCODE){throw 'Cannot verify server quota'}
- $report
- $server=($report[0]|ConvertFrom-Json)
- $sum=$total+$server.used
- "Total $sum, remaining $(100000000000-$sum), before warning $(90000000000-$sum)"
- if($sum+$Reserve -ge 90000000000 -or $server.available -lt 0){throw "Storage warning"}
-}

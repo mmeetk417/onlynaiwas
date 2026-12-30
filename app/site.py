@@ -41,7 +41,7 @@ class SiteSync:
 
     def main(self, host):
         ssh = ["ssh", "-T", "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes", host]
-        prefix = "cd ~/apps/onlynaiwas && umask 077 && runtime/bin/python "
+        prefix = "cd /opt/onlynaiwas/site && umask 077 && ../runtime/bin/python "
         existing = set(
             subprocess.check_output(
                 ssh

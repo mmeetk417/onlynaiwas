@@ -28,50 +28,6 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 const defaultServer = "https://47.98.170.34";
-const privateServer = "http://100.124.27.124:8080";
-const localForward = "http://127.0.0.1:18080";
-
-// Resolve only before a session starts or when the user retries. Never replay a POST.
-async function routeFor(origin) {
-  if (origin !== privateServer || process.platform !== "win32") return origin;
-  const alive = await new Promise((resolve) => {
-    const req = http.get(
-      origin + "/api/health",
-      { signal: AbortSignal.timeout(1400) },
-      (r) => {
-        r.resume();
-        resolve(r.statusCode === 200);
-      },
-    );
-    req.on("error", () => resolve(false));
-  });
-  if (alive) return origin;
-  // Use the existing project tunnel only when the listener belongs to trusted Windows OpenSSH.
-  const { execFile } = require("node:child_process");
-  const ps = path.join(
-    process.env.SystemRoot,
-    "System32",
-    "WindowsPowerShell",
-    "v1.0",
-    "powershell.exe",
-  );
-  const check = [
-    "$ErrorActionPreference='Stop'",
-    "$owner=(Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 18080 -State Listen).OwningProcess",
-    "$proc=Get-CimInstance Win32_Process -Filter ('ProcessId='+$owner)",
-    "$ssh=Join-Path $env:SystemRoot 'System32\\OpenSSH\\ssh.exe'",
-    "if($proc.ExecutablePath -eq $ssh -and $proc.CommandLine.Contains('StrictHostKeyChecking=yes') -and ($proc.CommandLine.EndsWith('-L 127.0.0.1:18080:100.124.27.124:8080 mobman@192.168.20.64') -or $proc.CommandLine.EndsWith('-L 127.0.0.1:18080:100.124.27.124:8080 mobman@100.124.27.124'))){exit 0}",
-    "exit 1",
-  ].join("; ");
-  return new Promise((resolve) =>
-    execFile(
-      ps,
-      ["-NoProfile", "-NonInteractive", "-Command", check],
-      { windowsHide: true, timeout: 5500 },
-      (err) => resolve(err ? origin : localForward),
-    ),
-  );
-}
 function valid(raw) {
   const u = new URL(raw);
   if (
@@ -84,19 +40,14 @@ function valid(raw) {
     !(
       u.origin === defaultServer ||
       u.origin === "https://onlynaiwas.top" ||
-      /^(127\.0\.0\.1|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+)$/.test(
-        u.hostname,
-      ) ||
-      (u.protocol === "https:" && u.hostname.endsWith(".ts.net"))
+      u.hostname === "127.0.0.1"
     )
   )
-    throw Error("请使用杭州云服务器、官网或受信任的私网地址");
+    throw Error("请使用杭州云服务器、官网或本机地址 127.0.0.1");
   return u.origin;
 }
 
 class DesktopConnection {
-  transport = "";
-  probe;
   cookie = "";
   server = defaultServer;
 
@@ -125,8 +76,6 @@ class DesktopConnection {
     const next = valid(value);
     fs.rmSync(this.sessionFile, { force: true });
     this.server = next;
-    this.probe = undefined;
-    this.transport = "";
     this.cookie = "";
     fs.writeFileSync(this.settings, this.server);
   }
@@ -144,9 +93,9 @@ class DesktopConnection {
         if (req.headers.has(k)) headers[k] = req.headers.get(k);
       if (this.cookie) headers.cookie = this.cookie;
       const origin = this.server;
-      const client = this.transport.startsWith("https:") ? https : http;
+      const client = origin.startsWith("https:") ? https : http;
       const upstream = client.request(
-        new URL(this.transport + u.pathname + u.search),
+        new URL(origin + u.pathname + u.search),
         {
           method: req.method,
           headers,
@@ -186,7 +135,6 @@ class DesktopConnection {
       );
       upstream.on("timeout", () => upstream.destroy());
       upstream.on("error", () => {
-        if (!req.signal.aborted && this.server === origin) this.transport = "";
         resolve(
           new Response(
             '{"detail":"暂时无法连接服务，请检查网络后重试"}',
@@ -209,18 +157,7 @@ class DesktopConnection {
     const u = new URL(req.url);
     if (u.host !== "app") return new Response(null, { status: 403 });
     if (u.pathname.startsWith("/api/")) {
-      if (!this.transport) {
-        const origin = this.server;
-        const pending = (this.probe ??= routeFor(origin));
-        const dest = await pending;
-        if (this.server !== origin || req.signal.aborted)
-          return new Response(null, { status: 503 });
-        if (this.probe === pending) {
-          this.transport = dest;
-          this.probe = undefined;
-        }
-        if (!this.transport) return new Response(null, { status: 503 });
-      }
+      if (req.signal.aborted) return new Response(null, { status: 503 });
       return this.proxy(req, u);
     }
     if (!/^\/(index\.html|icon\.svg|assets\/[\w.-]+)?$/.test(u.pathname))
