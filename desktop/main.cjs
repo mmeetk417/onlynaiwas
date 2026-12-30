@@ -27,7 +27,7 @@ protocol.registerSchemesAsPrivileged([
     },
   },
 ]);
-const defaultServer = "https://onlynaiwas.top";
+const defaultServer = "https://47.98.170.34";
 const privateServer = "http://100.124.27.124:8080";
 const localForward = "http://127.0.0.1:18080";
 
@@ -83,13 +83,14 @@ function valid(raw) {
     !["https:", "http:"].includes(u.protocol) ||
     !(
       u.origin === defaultServer ||
+      u.origin === "https://onlynaiwas.top" ||
       /^(127\.0\.0\.1|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+)$/.test(
         u.hostname,
       ) ||
       (u.protocol === "https:" && u.hostname.endsWith(".ts.net"))
     )
   )
-    throw Error("请使用 https://onlynaiwas.top 或受信任的私网地址");
+    throw Error("请使用杭州云服务器、官网或受信任的私网地址");
   return u.origin;
 }
 
@@ -106,9 +107,9 @@ class DesktopConnection {
   };
 
   constructor() {
-    // Do not inherit private endpoints or sessions from the 1.0 desktop build.
-    this.settings = path.join(app.getPath("userData"), "server-v2.txt");
-    this.sessionFile = path.join(app.getPath("userData"), "auth-v2.bin");
+    // Start on the ECS origin without importing older hosts or login sessions.
+    this.settings = path.join(app.getPath("userData"), "server-v3.txt");
+    this.sessionFile = path.join(app.getPath("userData"), "auth-v3.bin");
     try {
       this.server = valid(fs.readFileSync(this.settings, "utf8"));
     } catch {}

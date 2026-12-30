@@ -415,7 +415,7 @@ const {
         ><h2>服务器地址</h2>
         <input v-model="server" required aria-label="服务器地址" />
         <small v-if="err">{{ err }}</small>
-        <button type="button" @click="server = 'https://onlynaiwas.top'; err = ''">恢复官网地址</button>
+        <button type="button" @click="server = 'https://47.98.170.34'; err = ''">恢复杭州云服务器地址</button>
         <button class="primary">
           保存并重连
         </button></template

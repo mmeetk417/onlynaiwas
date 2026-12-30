@@ -1,6 +1,7 @@
 """Two independent sessions against the built UI and a disposable test database."""
 import io
 import os
+import secrets
 import socket
 import subprocess
 import sys
@@ -22,10 +23,14 @@ with tempfile.TemporaryDirectory() as folder, socket.socket() as sock:
         if key.endswith(("_API_KEY", "_API_KEY_FILE")):
             del os.environ[key]
     from app import main
-    from app.db import engine, migrate
+    from app.admin import provision
+    from app.db import engine, migrate, Session
     from app.sync import accept
 
     migrate()
+    password = secrets.token_urlsafe(24)
+    with Session(engine) as db:
+        provision(db, password)
     for i, name in enumerate(("fixture", "ui-frog-front", "ui-egg-front")):
         buf = io.BytesIO()
         Image.new("RGB", (144, 112), (25, 145 + i, 220)).save(buf, "PNG")
@@ -44,6 +49,7 @@ with tempfile.TemporaryDirectory() as folder, socket.socket() as sock:
             time.sleep(0.05)
         assert server.started
         subprocess.run(["node", "tests/client_roundtrip.cjs", str(sock.getsockname()[1]), folder],
+                       env={**os.environ, "TEST_ADMIN_PASSWORD": password},
                        cwd=base, timeout=70, check=True)
     finally:
         server.should_exit = True

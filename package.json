@@ -1,6 +1,6 @@
 {
   "name": "onlynaiwas",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {
@@ -40,13 +40,13 @@
       "signAndEditExecutable": false
     },
     "portable": {
-      "artifactName": "OnlyNaiwas-1.1.0-portable-x64.exe"
+      "artifactName": "OnlyNaiwas-1.2.0-portable-x64.exe"
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "OnlyNaiwas-1.1.0-x64.exe",
+      "artifactName": "OnlyNaiwas-1.2.0-x64.exe",
       "installerIcon": "art/icon.ico",
       "uninstallerIcon": "art/icon.ico"
     }

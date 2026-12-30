@@ -6,10 +6,13 @@ const path = require("node:path");
 const http = require("node:http");
 const { spawn } = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
-const domain = "https://onlynaiwas.top";
+const cloud = "https://47.98.170.34";
 const port = Number(process.argv[2] || 0);
+fs.mkdirSync(".cache", {recursive:true});
 const profile = fs.mkdtempSync(path.resolve(".cache", "public-test-"));
 fs.writeFileSync(path.join(profile, "server.txt"), "http://127.0.0.1:18080");
+
+fs.writeFileSync(path.join(profile, "server-v2.txt"), "https://onlynaiwas.top");
 
 async function gallery(page, started) {
   await page.locator(".tile").first().waitFor({timeout: port ? 25000 : 60000});
@@ -20,7 +23,7 @@ async function gallery(page, started) {
 async function main() {
   let bridge, browser, desktop, portable, p;
   try {
-    let origin = domain;
+    let origin = cloud;
     if (port) {
       bridge = http.createServer((req, res) => {
         if (req.method !== "GET" && req.method !== "HEAD") return res.writeHead(405).end();
@@ -61,8 +64,8 @@ async function main() {
       p = await desktop.firstWindow();
     }
     await p.waitForLoadState("domcontentloaded");
-    assert.equal(await p.evaluate(() => window.naiwa.server()), domain);
-    for (const bad of ["http://onlynaiwas.top", "https://onlynaiwas.top.invalid", "https://onlynaiwas.top:8443"]) {
+    assert.equal(await p.evaluate(() => window.naiwa.server()), cloud);
+    for (const bad of ["http://47.98.170.34", "https://47.98.170.34:8443", "http://onlynaiwas.top", "https://onlynaiwas.top.invalid", "https://onlynaiwas.top:8443"]) {
       await assert.rejects(p.evaluate(url => window.naiwa.setServer(url), bad));
     }
     if (port) {
@@ -71,6 +74,8 @@ async function main() {
       await p.getByText("保存并重连").click();
     }
     await gallery(p, desktopStarted);
+    assert.equal(await p.evaluate(async () => (await (await fetch("/api/me")).json()).role), "guest");
+    assert.equal(await p.locator('.tile [title="收藏"], .tile [title="进入工坊"]').count(), 0);
     assert.equal(await p.locator("a.client").count(), 0);
     assert.equal(await p.evaluate(() => window.naiwa.server()), origin);
     console.log(port ? "Origin via SSH passed. Public DNS/TLS not tested." : "Public HTTPS passed.");
